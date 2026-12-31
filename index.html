@@ -40,6 +40,25 @@
   #bar label { display:flex; align-items:center; gap:8px; font-size:15px; color:#a5c6d6; background:#0a2236cc; border:1px solid #2c6d94; padding-left:12px; min-height:44px; }
   #bar select { font:500 15px/1 var(--font); color:var(--ice); background:#0a2236; border:0; padding:10px 8px; min-height:42px; max-width:210px; cursor:pointer; }
   #bar select:focus-visible { outline:2px solid var(--amber); outline-offset:3px; }
+  #askForm { display:flex; }
+  #askText { font:500 15px/1 var(--font); color:var(--ice); background:#0a2236cc; border:1px solid #2c6d94; border-left:0; padding:0 12px; width:200px; min-height:44px; }
+  #askText::placeholder, #ai ::placeholder { color:#7fa6b9; }
+  #askText:focus-visible, #ai input:focus-visible, #ai select:focus-visible { outline:2px solid var(--amber); outline-offset:2px; }
+  #ai { margin:auto; width:min(600px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; padding:24px; color:var(--ice); background:#061625f5; border:1px solid #2c6d94; }
+  #ai::backdrop { background:#02060bb0; }
+  #ai form { display:grid; gap:16px; }
+  #ai h2 { font-weight:300; font-size:36px; line-height:1; color:#eafaff; }
+  #ai label { display:grid; gap:6px; font-size:15px; color:#a5c6d6; }
+  #ai .tick { display:flex; gap:10px; align-items:flex-start; line-height:1.4; }
+  #ai .tick input { width:18px; height:18px; margin-top:1px; accent-color:var(--amber); flex:none; }
+  #ai input[type=text], #ai input[type=password], #ai select { font:500 16px/1.2 var(--font); color:#eafaff; background:#0a2236; border:1px solid #2c6d94; padding:11px 12px; min-height:44px; width:100%; min-width:0; }
+  #ai input[type=range] { width:100%; min-height:44px; accent-color:var(--ice); }
+  #ai .two { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; }
+  #ai .row { display:flex; flex-wrap:wrap; gap:10px; }
+  #ai .hint { font-size:14px; line-height:1.45; color:#8fb3c4; margin-top:-8px; }
+  #aiLog { max-height:180px; overflow:auto; padding:12px; background:#030b14; border:1px solid #1d4a66; display:grid; gap:8px; font-size:15px; line-height:1.4; }
+  #aiLog[hidden] { display:none; }
+  #aiLog b { color:var(--amber); font-weight:500; }
   #bar.idle:not(:focus-within) { opacity:0; pointer-events:none; }
   #bar[hidden] { display:none; }
   #msg { position:fixed; top:max(16px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100vw - 32px); padding:10px 16px; background:#1d1203ee; border:1px solid var(--amber); color:#ffdcae; font-size:16px; line-height:1.4; }
@@ -67,6 +86,9 @@
 </main>
 
 <div id="bar" hidden>
+  <form id="askForm"><button type="button" id="bTalk" title="Key: A" aria-pressed="false">Talk</button><input id="askText" type="text" autocomplete="off" aria-label="Ask the assistant"></form>
+  <button id="bWake" aria-pressed="false"></button>
+  <button id="bAI">Assistant</button>
   <button id="bMode" title="Key: M"></button>
   <button id="bSee" title="Key: V" aria-pressed="false">Camera view</button>
   <button id="bCentre" title="Key: C">Recentre</button>
@@ -76,6 +98,28 @@
   <label title="Key: T">Time <select id="sTime"><option value="live">Live</option><option value="sunrise">Sunrise</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
 </div>
 <div id="msg" role="status"></div>
+<dialog id="ai" aria-labelledby="aiTitle">
+  <form id="aiForm" method="dialog">
+    <h2 id="aiTitle"></h2>
+    <div id="aiLog" hidden></div>
+    <div class="two">
+      <label>Its name<input id="aiName" type="text" maxlength="24" autocomplete="off"></label>
+      <label>What it calls you<input id="aiYou" type="text" maxlength="24" autocomplete="off" placeholder="Optional"></label>
+    </div>
+    <label>AI key<input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Leave empty for free commands only"></label>
+    <p class="hint">Get a key at platform.claude.com. You pay for what you use. Your questions, the time and your weather location go to Anthropic when the AI answers.</p>
+    <label class="tick"><input id="aiKeep" type="checkbox"> Remember the key in this browser. Only on your own computer.</label>
+    <div class="two">
+      <label>AI model<select id="aiModel"><option value="claude-haiku-5-5">Haiku: quickest, cheapest</option><option value="claude-sonnet-5-6">Sonnet: smarter</option><option value="claude-opus-5-6">Opus: smartest, slower</option></select></label>
+      <label>Your accent<select id="aiAccent"><option value="en-GB">British English</option><option value="en-US">American English</option><option value="en-IN">Indian English</option><option value="en-AU">Australian English</option></select></label>
+      <label>Voice<select id="aiVoice"></select></label>
+      <label>Speed<input id="aiRate" type="range" min=".8" max="1.4" step=".02"></label>
+    </div>
+    <label class="tick"><input id="aiWeb" type="checkbox"> Let the AI search the web. This costs extra.</label>
+    <label class="tick"><input id="aiGreet" type="checkbox"> Greet me when the portal starts.</label>
+    <div class="row"><button class="main" type="submit">Save</button><button type="button" id="aiTest">Hear the voice</button><button type="button" id="aiCancel">Cancel</button></div>
+  </form>
+</dialog>
 
 <script type="module">
 import * as THREE from 'three';
@@ -96,6 +140,8 @@ const CFG = {
   sharpness: 2,      // panel detail: 1 = basic, 2 = sharp, 3 = very sharp
   trackFps: 40,      // tracking readings per second; higher reacts faster but costs frame rate
   place: null,       // fixed weather location, e.g. [6.93, 79.86, 'Colombo']; null = use this device's location
+  assistant: 'Atlas', // the assistant's name until you change it in its window
+  aiUrl: 'https://api.anthropic.com/v1/messages',   // point this at your own server if you share the portal
   sound: true        // soft click when you select
 };
 const ICE = '#a9e8ff', LINE = '#3f9fd6', DIM = '#7db9d6', WHITE = '#f0fcff', AMBER = '#ffb65c';
@@ -571,7 +617,8 @@ function readHand(lm) {
   if (armed && touching >= (closing && !slow ? 2 : 1) && now - lastPinch > (closing ? 1000 : 400)) {
     armed = false; lastPinch = now; S.lastOpen = 0;
     const past = focusLog.filter(f => now - f.t >= 180 && now - f.t < 700).pop();
-    select(past?.p || S.best);
+    const target = past?.p || S.best;
+    if (S.open || target) select(target); else talk();            // pinching with nothing selected talks to the assistant
   }
 }
 async function startHands() {
@@ -621,7 +668,7 @@ function hit(e) {
 const canvas = $('holo');
 addEventListener('pointermove', e => {
   wake(); moved += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
-  canvas.style.cursor = S.started && hit(e) ? 'pointer' : '';
+  canvas.style.cursor = S.started && (hit(e) || onCore(e)) ? 'pointer' : '';
   if (S.input !== 'mouse') return;
   if (e.pointerType === 'mouse') {
     const x = e.clientX / innerWidth * 2 - 1, y = 1 - e.clientY / innerHeight * 2;
@@ -633,7 +680,8 @@ addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerdown', e => { wake(); moved = 0; drag = { x:e.clientX, y:e.clientY }; });
 addEventListener('pointerup', () => drag = null); addEventListener('pointercancel', () => drag = null);
-canvas.addEventListener('click', e => { if (moved < 10 && !(S.open && S.handsReady)) select(S.split ? S.best : hit(e)); });
+const onCore = e => { if (S.split || S.open || !S.started) return false; ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ndc, camera); return ray.intersectObject(core).length > 0; };
+canvas.addEventListener('click', e => { if (moved >= 10) return; if (onCore(e)) return talk(); if (!(S.open && S.handsReady)) select(S.split ? S.best : hit(e)); });
 
 /* ───────── Weather sky: its own canvas, always underneath the visor ───────── */
 /* Drawn in two steps so it can be sharp and fast at once:
@@ -925,9 +973,315 @@ function drawGlass() {
     gx.save(); gx.beginPath(); gx.rect(i * ew, 0, ew, h); gx.clip();
     gx.fillStyle = `rgba(2,10,20,${.26 * bright * shellMat.uniforms.show.value})`; pane(cam, shell.matrixWorld, 158, 2.95, CFG.radius + .45, .03, .08, i * ew, ew, h);
     for (const p of panels) if (p.focusable) { gx.fillStyle = `rgba(2,12,24,${(.46 + .3 * p.open) * bright * (1 - .7 * S.openAmt * (1 - p.open)) * p.mesh.material.uniforms.show.value})`; pane(cam, p.mesh.matrixWorld, p.arc, p.h, CFG.radius, 44 / p.cv.width, 44 / p.cv.height, i * ew, ew, h); }
+    if (capShow > .02) { gx.fillStyle = `rgba(2,10,20,${.55 * capShow})`; pane(cam, caption.mesh.matrixWorld, 50, .5, CFG.radius, .001, .001, i * ew, ew, h); }
     gx.restore();
   });
 }
+
+/* ───────── Voice assistant ─────────
+   Works in two layers. Portal commands and simple questions are answered here, free, with no key.
+   Everything else goes to a real AI model once you add your own key in the Assistant window. */
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('visor.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem('visor.' + k) : localStorage.setItem('visor.' + k, JSON.stringify(v)); } catch {} } };
+const enLocale = /^en-(GB|US|IN|AU)$/.test(navigator.language) ? navigator.language : 'en-GB';
+const ai = { ...{ name:CFG.assistant, you:'', key:'', model:'claude-haiku-5-5', web:false, wake:false, greet:true, voice:'', rate:1.02, accent:enLocale }, ...store.get('ai', {}),
+  state:'idle', amp:0, want:0, kick:0, heard:'', line:'', lineAt:-99, run:0, history:[], timers:[], log:[], lastSaid:'', byVoice:false };
+const saveAI = remember => { const { name, you, key, model, web, wake, greet, voice, rate, accent } = ai; store.set('ai', { name, you, key:remember ? key : '', model, web, wake, greet, voice, rate, accent }); };
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition, synth = window.speechSynthesis;
+const note = (m, t = 6000) => { say(m); setTimeout(() => { if ($('msg').textContent === m) say(''); }, t); };
+const logTurn = (who, s) => { ai.log.push([who, s]); if (ai.log.length > 40) ai.log.shift(); renderLog(); };
+
+/* ── Speaking ── */
+let spoken = [], utter = null, streaming = false, speakDog = 0;
+function pickVoice() {
+  const all = synth?.getVoices() || []; if (ai.voice) { const v = all.find(v => v.voiceURI === ai.voice); if (v) return v; }
+  const want = [/Ryan.*Natural/i, /Thomas.*Natural/i, /Google UK English Male/i, /^Daniel/i, /^Arthur/i, /\bGeorge\b/i, /UK.*Male/i];   // calm British male voices, best first
+  for (const w of want) { const v = all.find(v => w.test(v.name) && /^en/i.test(v.lang)); if (v) return v; }
+  return all.find(v => /^en[-_]GB/i.test(v.lang)) || all.find(v => /^en/i.test(v.lang)) || null;
+}
+const clean = s => s.replace(/https?:\/\/\S+/g, 'the link').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim();
+function speak(s) { for (const p of clean(s).split(/(?<=[.!?]["')]?)\s+(?=["“(]?[A-Z0-9])/)) if (p.trim()) spoken.push(p.trim()); if (!utter) nextLine(); }
+function nextLine() {
+  clearTimeout(speakDog);
+  const s = spoken.shift();
+  if (!s) { utter = null; if (!streaming) doneSpeaking(); return; }
+  dropRec(); setState('speak'); ai.line = s; ai.lineAt = now0(); ai.kick = 1;
+  const done = () => { if (utter !== me) return; clearTimeout(speakDog); utter = null; ai.lineAt = now0(); nextLine(); };
+  let me;
+  if (synth && window.SpeechSynthesisUtterance) {
+    me = new SpeechSynthesisUtterance(s); const v = pickVoice(); if (v) { me.voice = v; me.lang = v.lang; } else me.lang = ai.accent;
+    me.rate = ai.rate; me.pitch = .95; me.onboundary = () => ai.kick = 1; me.onend = done; me.onerror = done; utter = me; synth.speak(me);
+  } else { me = {}; utter = me; }
+  speakDog = setTimeout(() => { synth?.cancel(); done(); }, 2500 + s.length * 105 / ai.rate);          // some browsers never report the end
+}
+function hush() { spoken = []; streaming = false; clearTimeout(speakDog); utter = null; synth?.cancel(); }
+function doneSpeaking() {
+  if (ai.state !== 'speak' && ai.state !== 'think') return;
+  if (ai.byVoice && SR) { ai.byVoice = false; setTimeout(() => { if (ai.state === 'speak') listen(true); }, 350); }   // a short chance to reply without the name
+  else rest();
+}
+
+/* ── Listening ── */
+let rec = null, wakeWait = 400;
+function dropRec() { if (rec) { const r = rec; rec = null; r.onresult = r.onend = r.onerror = r.onspeechstart = null; try { r.abort(); } catch {} } }
+function setState(s) { ai.state = s; $('bTalk').textContent = s === 'listen' ? 'Listening…' : s === 'think' ? 'Thinking…' : s === 'speak' ? 'Stop' : 'Talk'; $('bTalk').setAttribute('aria-pressed', s === 'listen'); }
+function rest() { dropRec(); setState('idle'); if (ai.wake && S.started) wakeListen(); }
+function micError(code) {
+  if (code === 'not-allowed' || code === 'service-not-allowed') { ai.wake = false; syncAI(); note('The microphone is blocked. Allow it in the address bar, or type your question instead.', 8000); }
+  else if (code === 'network') note('Voice recognition needs an internet connection. You can type instead.');
+  else if (code === 'audio-capture') { ai.wake = false; syncAI(); note('No microphone was found. You can type instead.'); }
+}
+const bare = s => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}\s'°:+-]/gu, ' ').replace(/\s+/g, ' ').trim();
+function near(a, b) {   // same word, allowing one misheard letter in longer names
+  if (a === b) return true; if (b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, miss = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++miss > 1) return false; if (a.length > b.length) i++; else if (a.length < b.length) j++; else { i++; j++; } } }
+  return miss + (a.length - i) + (b.length - j) <= 1;
+}
+function afterName(s) { const w = bare(s).split(' '), n = bare(ai.name).split(' ')[0], i = w.findIndex(x => near(x.replace(/'s$/, ''), n)); return i < 0 ? null : w.slice(i + 1).join(' '); }
+function wakeListen() {
+  if (!SR || document.hidden) return;
+  dropRec(); const r = rec = new SR(); r.lang = ai.accent; r.continuous = true; r.interimResults = false; let bad = false; const began = now0();
+  r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { const t = afterName(e.results[i][0].transcript); if (t !== null) { dropRec(); if (t) ask(t, true); else { ai.heard = ''; blip(true); listen(false); } return; } } };
+  r.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') { bad = e.error !== 'network'; micError(e.error); } };
+  r.onend = () => { if (rec !== r) return; rec = null; wakeWait = now0() - began < 2 ? Math.min(15000, wakeWait * 2) : 400; if (!bad && ai.wake && ai.state === 'idle') setTimeout(() => { if (!rec && ai.wake && ai.state === 'idle') wakeListen(); }, wakeWait); };
+  try { r.start(); } catch { rec = null; }
+}
+function listen(followUp) {
+  if (!SR) { note('This browser cannot listen. Use Chrome or Edge for voice, or type your question.', 8000); $('askText').focus(); return; }
+  hush(); dropRec(); setState('listen'); if (!followUp) blip(true); ai.heard = ''; ai.line = followUp ? ai.line : 'Listening…'; ai.lineAt = now0();
+  const r = rec = new SR(); r.lang = ai.accent; r.interimResults = true; r.continuous = false; let got = '';
+  r.onspeechstart = () => ai.kick = 1;
+  r.onresult = e => { got = [...e.results].map(x => x[0].transcript).join(' ').trim(); ai.heard = got; ai.line = ''; ai.lineAt = now0(); ai.kick = 1; if (e.results[e.results.length - 1].isFinal) { dropRec(); const t = afterName(got); ask(t || got, true); } };
+  r.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') micError(e.error); };
+  r.onend = () => { if (rec !== r) return; rec = null; if (got) ask(got, true); else { ai.line = ''; ai.lineAt = -99; rest(); } };
+  try { r.start(); } catch { rest(); }
+}
+function talk() { wake(); if (ai.state === 'speak' || ai.state === 'think') { ai.run++; ai.byVoice = false; ai.abort?.abort(); hush(); ai.lineAt = -99; rest(); } else if (ai.state === 'listen') { ai.lineAt = -99; rest(); } else listen(false); }
+
+/* ── Things it can do in the portal ── */
+const PANELS = ['Weather', 'Time', 'Device', 'Head'], SKY_NAMES = Object.keys(SKIES);
+const phrase = n => /^(clear|mostly clear|partly cloudy|overcast|breezy|windy|hazy|dusty|hot|frosty)$/i.test(n) ? `and ${n.toLowerCase()}` : `with ${/^(gale|sun shower|thunderstorm|blizzard|sandstorm)/i.test(n) ? 'a ' : ''}${n.toLowerCase()}`;
+const nowWeather = () => wx.now ? `${Math.round(wx.now.temperature_2m)} degrees ${phrase(liveSky().name)}${wx.place ? ' in ' + wx.place.replace(' (approximate)', '') : ''}` : null;
+const clock = d => d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit' });
+async function findPlace(name) {
+  const [first, ...more] = name.split(',').map(x => x.trim()).filter(Boolean); if (!first) return null;
+  const search = async q => (await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=10`)).results || [];
+  let hits = await search(first), hint = more.join(' ').toLowerCase();
+  if (!hits.length && first.includes(' ')) { const w = first.split(' '); hint = w.pop().toLowerCase(); hits = await search(w.join(' ')); }        // "Greenhithe UK"
+  hint = { uk:'united kingdom', england:'england', usa:'united states', us:'united states', uae:'united arab emirates' }[hint] || hint;
+  return hits.find(h => hint && [h.country, h.admin1, h.admin2, h.country_code].some(x => x && (x.toLowerCase().includes(hint) || hint.includes(x.toLowerCase())))) || hits[0] || null;
+}
+async function placeWeather(name) {
+  const p = await findPlace(name); if (!p) return null;
+  const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=${NOW_VARS}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto`);
+  const day = i => ({ condition:CODE[j.daily.weather_code[i]], high_c:Math.round(j.daily.temperature_2m_max[i]), low_c:Math.round(j.daily.temperature_2m_min[i]), rain_chance_percent:j.daily.precipitation_probability_max[i] });
+  return { place:[p.name, p.country].filter(Boolean).join(', '), local_time:j.current.time, now:{ temperature_c:Math.round(j.current.temperature_2m), feels_like_c:Math.round(j.current.apparent_temperature), condition:CODE[j.current.weather_code], humidity_percent:j.current.relative_humidity_2m, wind_kmh:Math.round(j.current.wind_speed_10m) }, today:day(0), tomorrow:day(1), day_after:day(2) };
+}
+async function moveTo(name) { const p = await findPlace(name); if (!p) return null; CFG.place = [p.latitude, p.longitude, [p.name, p.country].filter(Boolean).join(', ')]; wx.src = 'set'; wx.err = 0; await loadWeather(); return CFG.place[2]; }
+function goHome() { CFG.place = null; wx.src = null; wx.lat = null; wx.place = ''; loadWeather(); }
+function setTimer(sec, label = '') { sec = Math.round(sec); if (!(sec > 0 && sec <= 86400)) return false; ai.timers.push({ end:Date.now() + sec * 1000, label }); ai.timers.sort((a, b) => a.end - b.end); return true; }
+const span = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.round(s % 60), u = (n, w) => n ? `${n} ${w}${n > 1 ? 's' : ''}` : ''; return [u(h, 'hour'), u(m, 'minute'), u(x, 'second')].filter(Boolean).join(' '); };
+function doAction(a, o = {}) {
+  if (a === 'open_panel') { const p = panels.find(q => q.focusable && q.name.toLowerCase() === String(o.panel || '').toLowerCase()); if (!p) return 'No such panel'; if (S.open !== p) { S.open = null; select(p); } return `${p.name} is open`; }
+  if (a === 'close_panel') { if (S.open) { S.open = null; S.pulse = 1; } return 'Closed'; }
+  if (a === 'set_background') { if (o.weather) { const k = SKY_NAMES.find(n => n.toLowerCase() === o.weather.toLowerCase()); if (!k) return 'No such weather'; $('sSky').value = sky.pick = k; } if (o.time && (o.time === 'live' || TIMES[o.time])) $('sTime').value = sky.time = o.time; return 'Background changed. This is a preview, not the real weather'; }
+  if (a === 'live_background') { $('sSky').value = $('sTime').value = sky.pick = sky.time = 'live'; return 'Showing the real weather'; }
+  if (a === 'follow_mode' || a === 'look_mode') { S.mode = a === 'follow_mode' ? 'follow' : 'look'; syncBar(); return 'Mode changed'; }
+  if (a === 'recentre') { act.centre(); return 'Recentred'; }
+  if (a === 'camera_on' || a === 'camera_off') { if (!vid.srcObject) return 'The camera is not running, so there is no camera view'; S.see = a === 'camera_on'; syncBar(); return 'Camera view changed'; }
+  return 'Unknown action';
+}
+
+/* ── Free answers, no key needed ── */
+const NUM = { a:1, an:1, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, fifteen:15, twenty:20, thirty:30, forty:40, 'forty five':45, fifty:50, sixty:60, ninety:90, half:.5 };
+const ALIAS = { sunny:'Clear', sun:'Clear', cloudy:'Overcast', clouds:'Overcast', raining:'Rain', rainy:'Rain', storm:'Thunderstorm', lightning:'Thunderstorm', thunder:'Thunderstorm', hail:'Thunderstorm with hail', rainbow:'Sun shower with rainbow', wind:'Windy', snowy:'Snow', snowing:'Snow', foggy:'Fog', misty:'Mist', haze:'Hazy', dust:'Dusty', frost:'Frosty', moon:'Clear', stars:'Clear' };
+async function localAnswer(raw) {
+  let q = bare(raw).replace(/^(?:(?:hey|ok|okay|hi|please|can you|could you|would you|will you|i want you to|now)\s+)+(?=\S)/, '').replace(/\s+(?:please|for me)$/, '').replace(/what's/g, 'what is').replace(/how's/g, 'how is').replace(/when's/g, 'when is'), m;
+  const you = ai.you ? `, ${ai.you}` : '', d = new Date();
+  if (/^(stop|quiet|be quiet|cancel|never ?mind|silence|that is all|that's all)$/.test(q)) return '';
+  if (m = q.match(/^(?:open|show|show me|bring up|pull up)(?: the| my)? (weather|time|clock|device|head)(?: panel| card| box| screen)?$/)) { const n = m[1] === 'clock' ? 'time' : m[1]; doAction('open_panel', { panel:n }); return n === 'weather' && nowWeather() ? `It is ${nowWeather()}.` : `Here is the ${n} panel.`; }
+  if (/^(close|hide|dismiss|shut)( it| that| this| the panel| the card| the box| the (weather|time|device|head)( panel| card| box)?)?$/.test(q)) { if (!S.open) return 'Nothing is open.'; doAction('close_panel'); return 'Closed.'; }
+  if (/^(what time is it|what is the time|time|tell me the time)( now| right now)?$/.test(q)) return `It is ${clock(d)}.`;
+  if (/^(what is (the date|today's date|the date today)|what day is it|what is today|date)( today)?$/.test(q)) return `Today is ${d.toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long', year:'numeric' })}.`;
+  if (/^(?:(?:what is|how is|tell me) )?(?:the )?weather(?: like)?(?: today| now| right now| outside| here)*$/.test(q) || /^how (hot|cold|warm) is it( outside| now)*$/.test(q)) { const n = wx.now; return n ? `It is ${nowWeather()}. It feels like ${Math.round(n.apparent_temperature ?? n.temperature_2m)}, with wind at ${Math.round(n.wind_speed_10m)} kilometres per hour.` : 'The weather has not loaded yet.'; }
+  if (m = q.match(/^(?:(?:what is|how is|tell me) )?(?:the )?weather(?: like)?(?: (today|tomorrow))? (?:in|for|at) (.+?)(?: (now|today|tomorrow|right now))?$/)) {
+    const w = await placeWeather(m[2]); if (!w) return `I could not find ${m[2]}.`;
+    if ([m[1], m[3]].includes('tomorrow')) return `Tomorrow in ${w.place}: ${w.tomorrow.condition.toLowerCase()}, between ${w.tomorrow.low_c} and ${w.tomorrow.high_c} degrees, with a ${w.tomorrow.rain_chance_percent} percent chance of rain.`;
+    return `In ${w.place} it is ${w.now.temperature_c} degrees ${phrase(w.now.condition)}, with a high of ${w.today.high_c} today.`;
+  }
+  if (m = q.match(/^(?:when is|what time is)(?: the)? (sunset|sunrise)(?: today)?$/)) { const L = (m[1] === 'sunset' ? wx.set : wx.rise)?.find(t => new Date(t * 1000).toDateString() === d.toDateString()); return L ? `${m[1][0].toUpperCase() + m[1].slice(1)} ${L * 1000 < Date.now() ? 'was' : 'is'} at ${clock(new Date(L * 1000))}.` : 'I do not have that yet.'; }
+  if (/^(?:go )?(?:(?:back to|show me|show|use|return to) )?(?:the )?(?:live|real|actual)(?: weather| background| sky)+$/.test(q)) { doAction('live_background'); return 'Back to the live sky.'; }
+  if (m = q.match(/^(?:show me|show|set|change|make|switch)(?: the| it)*(?: background| sky| weather)?(?: to| as| look like)? (.+)$/)) {
+    const words = m[1].replace(/\b(a|an|the|background|sky|weather|scene|at|in|with|time)\b/g, ' ').replace(/\s+/g, ' ').trim(), tm = words.match(/\b(day|daytime|night|sunset|sunrise)\b/), rest0 = words.replace(/\b(day|daytime|night|sunset|sunrise)\b/, '').trim();
+    const k = SKY_NAMES.find(n => n.toLowerCase().replace(' with', '') === rest0) || ALIAS[rest0];
+    if (k || (tm && !rest0)) { doAction('set_background', { weather:k, time:tm ? tm[1].replace('daytime', 'day') : undefined }); return `Showing ${k ? k.toLowerCase() : 'the sky'}${tm ? (/^day/.test(tm[1]) ? ' by ' : ' at ') + tm[1].replace('daytime', 'day') : ''}. Say live weather to go back.`; }
+  }
+  if (m = q.match(/^(?:set|start)(?: a| an| the)?(?: timer)?(?: for)? ?(\d+(?:\.\d+)?|[a-z]+(?: five)?) ?(second|minute|hour)s?(?: timer)?$/)) { const n = +m[1] || NUM[m[1]]; if (n) { const s = n * { second:1, minute:60, hour:3600 }[m[2]]; return setTimer(s) ? `Timer set for ${span(s)}.` : 'I can set timers up to 24 hours.'; } }
+  if (/^(cancel|clear|stop)( the| my| all)*( timers?)$/.test(q)) { const n = ai.timers.length; ai.timers = []; return n ? 'Timer cancelled.' : 'There is no timer running.'; }
+  if (/^(how long is left|how much time is left|check( the| my)? timer)( on( the| my)? timer)?$/.test(q)) return ai.timers.length ? `${span((ai.timers[0].end - Date.now()) / 1000)} left.` : 'There is no timer running.';
+  if (/^(recent(re|er)|cent(re|er)|reset)( the)?( view| screen| me)?$/.test(q)) { doAction('recentre'); return 'Recentred.'; }
+  if (m = q.match(/^(?:turn |switch )?(?:(on|off) )?(?:the )?camera(?: view)?(?: (on|off))?$/)) { const r = doAction((m[1] || m[2]) === 'off' ? 'camera_off' : 'camera_on'); return r + '.'; }
+  if (/^(look around|look around mode)$/.test(q)) { doAction('look_mode'); return 'You can look around now.'; }
+  if (/^(follow me|follow my head|follow mode)$/.test(q)) { doAction('follow_mode'); return 'The screen will follow your head.'; }
+  if (m = q.match(/^(?:change|set|switch|move)(?: my| the)? (?:location|city|place) to (.+)$/)) { const p = await moveTo(m[1]); return p ? `Now showing ${p}.${wx.now ? ` It is ${Math.round(wx.now.temperature_2m)} degrees ${phrase(liveSky().name)}.` : ''}` : `I could not find ${m[1]}.`; }
+  if (/^(use|go back to|back to) my( own| real)? location$/.test(q)) { goHome(); return 'Using your own location.'; }
+  if (/^(battery|what is my battery|how much battery( do i have| is left)?|battery level)$/.test(q)) return battery ? `Your battery is at ${Math.round(battery.level * 100)} percent${battery.charging ? ' and charging' : ''}.` : 'This browser does not share the battery level.';
+  if (/^(repeat|repeat that|say that again|what did you say|pardon)$/.test(q)) return ai.lastSaid || 'I have not said anything yet.';
+  if (/^(help|what can you do|what can i say)$/.test(q)) return `I can open and close panels, tell you the time and the weather anywhere, change the sky, set timers and change your location.${ai.key ? ' You can also ask me about almost anything.' : ' Add an A I key in the Assistant window and you can ask me about almost anything.'}`;
+  if (!ai.key) {
+    if (/^(hello|hi|hey|good (morning|afternoon|evening))( there)?$/.test(q)) return `Hello${you}. What can I do for you?`;
+    if (/^(thanks|thank you|cheers)( very much| so much)?$/.test(q)) return `You are welcome${you}.`;
+    if (/^(who are you|what are you|what is your name)$/.test(q)) return `I am ${ai.name}, the assistant built into this visor.`;
+    if (/^how are you( today)?$/.test(q)) return 'Running smoothly, thank you.';
+  }
+  return null;
+}
+
+/* ── The AI brain ── */
+const TOOLS = [
+  { name:'portal_control', description:'Control the holographic portal the user is looking at. set_background only previews a sky; live_background returns to the real weather.', input_schema:{ type:'object', properties:{ action:{ type:'string', enum:['open_panel','close_panel','set_background','live_background','follow_mode','look_mode','recentre','camera_on','camera_off'] }, panel:{ type:'string', enum:PANELS }, weather:{ type:'string', enum:SKY_NAMES }, time:{ type:'string', enum:['live','sunrise','day','sunset','night'] } }, required:['action'] } },
+  { name:'get_weather', description:'Current weather and a three-day forecast for any place in the world.', input_schema:{ type:'object', properties:{ place:{ type:'string', description:'Town or city, optionally followed by a comma and the country' } }, required:['place'] } },
+  { name:'set_location', description:'Switch the portal weather and sky to another place, or pass "home" for the user\'s own location.', input_schema:{ type:'object', properties:{ place:{ type:'string' } }, required:['place'] } },
+  { name:'set_timer', description:'Start a countdown that is announced aloud when it ends.', input_schema:{ type:'object', properties:{ seconds:{ type:'integer', minimum:1, maximum:86400 }, label:{ type:'string' } }, required:['seconds'] } }
+];
+async function runTool(name, i) {
+  try {
+    if (name === 'portal_control') return doAction(i.action, i);
+    if (name === 'get_weather') { const w = await placeWeather(i.place); return w ? JSON.stringify(w) : 'Place not found'; }
+    if (name === 'set_location') { if (/^home$/i.test(i.place)) { goHome(); return 'Using the user\'s own location'; } const p = await moveTo(i.place); return p ? `Now showing ${p}: ${nowWeather() || 'weather still loading'}` : 'Place not found'; }
+    if (name === 'set_timer') return setTimer(i.seconds, i.label) ? `Timer running for ${span(i.seconds)}` : 'Timers can run up to 24 hours';
+  } catch (e) { return `That did not work: ${e.message || 'connection problem'}`; }
+  return 'Unknown tool';
+}
+const brief = () => `You are ${ai.name}, the voice assistant inside Holo Visor, a holographic web display. You are an AI: composed, courteous and quick, with a light, dry wit.${ai.you ? ` Call the user ${ai.you}, but not in every reply.` : ''}
+Your replies are spoken aloud. Use one to three short sentences unless the user asks for more. Plain words only: no lists, markdown, emoji, links or stage directions.
+Use a tool to change the portal or to get weather, and say something was done only if the tool says so. You cannot see the user, open other apps, send messages or control the computer. If you do not know something or it may have changed recently${ai.web ? ', search the web' : ', say so, because you have no web access'}.
+Now: ${new Date().toLocaleString('en-GB', { dateStyle:'full', timeStyle:'short' })}, time zone ${tz}. Weather here: ${nowWeather() || 'not loaded'}. Open panel: ${S.open?.name || 'none'}. Background: ${sky.pick === 'live' ? 'live weather' : 'preview of ' + sky.pick}.`;
+class AIError extends Error { constructor(status, text) { super(text); this.status = status; } }
+async function streamReply(messages, signal, onText, effort = true) {
+  const body = { model:ai.model, max_tokens:2000, stream:true, system:brief(), messages, tools:[...TOOLS, ...(ai.web ? [{ type:'web_search_20250305', name:'web_search', max_uses:2 }] : [])], ...(effort ? { output_config:{ effort:'low' } } : {}) };
+  const r = await fetch(CFG.aiUrl, { method:'POST', signal, headers:{ 'content-type':'application/json', 'x-api-key':ai.key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' }, body:JSON.stringify(body) });
+  if (!r.ok) { const t = (await r.json().catch(() => null))?.error?.message || ''; if (r.status === 400 && effort && /effort|output_config/.test(t)) return streamReply(messages, signal, onText, false); throw new AIError(r.status, t); }
+  const blocks = [], rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', stop = null;
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    buf += dec.decode(value, { stream:true }); const parts = buf.split(/\r?\n\r?\n/); buf = parts.pop();
+    for (const p of parts) {
+      const data = p.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5)).join(''); if (!data.trim()) continue;
+      const e = JSON.parse(data), b = blocks[e.index], x = e.delta;
+      if (e.type === 'content_block_start') blocks[e.index] = { ...e.content_block };
+      else if (e.type === 'content_block_delta') {
+        if (x.type === 'text_delta') { b.text += x.text; onText(x.text); }
+        else if (x.type === 'input_json_delta') b._json = (b._json || '') + x.partial_json;
+        else if (x.type === 'thinking_delta') b.thinking = (b.thinking || '') + x.thinking;
+        else if (x.type === 'signature_delta') b.signature = (b.signature || '') + x.signature;
+        else if (x.type === 'citations_delta') (b.citations ||= []).push(x.citation);
+      } else if (e.type === 'content_block_stop') { if (b && '_json' in b) { b.input = b._json ? JSON.parse(b._json) : {}; delete b._json; } if (b && b.citations === null) delete b.citations; }
+      else if (e.type === 'message_delta') stop = x.stop_reason || stop;
+      else if (e.type === 'error') throw new AIError(e.error?.type === 'overloaded_error' ? 529 : 500, e.error?.message || '');
+    }
+  }
+  return { content:blocks.filter(b => b && !(b.type === 'text' && !b.text)), stop };
+}
+async function brain(text, run) {
+  const start = ai.history.length, H = ai.history; H.push({ role:'user', content:text });
+  const ctl = ai.abort = new AbortController(); let all = '', part = '';
+  const flush = end => { const m = end ? [part, part] : part.match(/^([\s\S]*[.!?]["')]?)\s+(?=["“(]?[A-Z0-9])/); if (m && m[1].trim()) { speak(m[1]); part = end ? '' : part.slice(m[0].length); } };
+  streaming = true;
+  try {
+    for (let step = 0; step < 6; step++) {
+      const { content, stop } = await streamReply(H, ctl.signal, t => { if (run !== ai.run) return; all += t; part += t; flush(false); });
+      if (run !== ai.run) throw new DOMException('', 'AbortError');
+      if (stop === 'refusal') { H.length = start; all = 'I am not able to help with that one.'; part = ''; speak(all); break; }
+      if (content.length) H.push({ role:'assistant', content });
+      const calls = content.filter(b => b.type === 'tool_use');
+      if (part.trim()) { flush(true); all += ' '; }
+      if (calls.length) { const out = []; for (const c of calls) out.push({ type:'tool_result', tool_use_id:c.id, content:await runTool(c.name, c.input) }); H.push({ role:'user', content:out }); continue; }
+      if (stop !== 'pause_turn') break;
+    }
+    const last = H[H.length - 1]; if (last && last.role === 'user' && H.length > start) H.length = start;      // never leave a half-finished exchange
+    while (H.length > 30) { H.shift(); while (H.length && !(H[0].role === 'user' && typeof H[0].content === 'string')) H.shift(); }
+    return all.trim() || (speak('Done.'), 'Done.');
+  } catch (e) {
+    H.length = Math.min(H.length, start); if (e.name === 'AbortError') return null;
+    console.warn('Assistant', e.status || '', e.message);
+    const s = e.status, msg = s === 401 || s === 403 ? 'Your A I key was not accepted. Please check it in the Assistant window.' : /credit|billing/i.test(e.message) ? 'Your A I account is out of credit.' : s === 429 ? 'I have hit the usage limit. Please try again in a minute.' : s === 529 || s >= 500 ? 'The A I service is busy. Please try again shortly.' : s === 404 ? 'That A I model is not available on your account.' : s ? 'The A I service could not answer that.' : 'I cannot reach the A I service. Please check the connection.';
+    speak(msg); return msg;
+  } finally { if (run === ai.run) { streaming = false; if (!utter && !spoken.length) doneSpeaking(); } }
+}
+async function ask(text, byVoice = false) {
+  text = text.trim(); if (!text) return rest();
+  const run = ++ai.run; ai.abort?.abort(); hush(); dropRec(); setState('think'); ai.heard = text; ai.line = ''; ai.lineAt = now0(); ai.byVoice = byVoice; logTurn('You', text);
+  let out;
+  try { out = await localAnswer(text); } catch (e) { console.warn(e); out = 'I could not reach the weather service.'; }
+  if (run !== ai.run) return;
+  if (out === '') { ai.byVoice = false; ai.lineAt = -99; return rest(); }
+  if (out === null) {
+    if (ai.key) out = await brain(text, run);
+    else { out = 'That one needs my A I brain. Open the Assistant window and add a key, and I can answer it.'; speak(out); }
+  } else speak(out);
+  if (run === ai.run && out) { ai.lastSaid = out; logTurn(ai.name, out.replace(/\bA I\b/g, 'AI')); }
+}
+function greet() {
+  const h = new Date().getHours(), hi = h < 5 ? 'Hello' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const go = () => { if (ai.state !== 'idle') return; dropRec(); speak(`${hi}${ai.you ? ', ' + ai.you : ''}. ${ai.name} at your service.${nowWeather() ? ` It is ${nowWeather()}.` : ''}`); };
+  let n = 0; const t = setInterval(() => { if (wx.now || ++n > 14) { clearInterval(t); setTimeout(go, 900); } }, 500);
+}
+
+/* ── How it looks: a living waveform in the centre ring, and subtitles below ── */
+const coreMat = new THREE.ShaderMaterial({ ...blend, uniforms:{ time:{value:0}, amp:{value:0}, show:{value:0}, spin:{value:0}, col:{value:new THREE.Color(.35, .75, 1)} }, vertexShader:VERT, fragmentShader:`
+  varying vec2 vUv; uniform float time,amp,show,spin; uniform vec3 col;
+  void main(){ vec2 p=(vUv-.5)*2.; float r=length(p), a=atan(p.y,p.x), o=0.;
+    for(int i=0;i<4;i++){ float f=float(i), w=sin(a*(3.+f)+time*(1.6+f*.5))*.5+sin(a*(5.+f*2.)-time*(2.3-f*.4))*.3+sin(a*2.-time*1.1+f)*.4;
+      float R=.50+.03*f+w*(.012+.17*amp)*(1.-f*.15); float d=abs(r-R); o+=(smoothstep(.016,0.,d)+.22*exp(-d*22.))*(1.-f*.2); }
+    float sweep=spin*pow(.5+.5*cos(a+time*5.),6.)*exp(-abs(r-.62)*30.)*1.6;
+    float heart=exp(-r*(9.-4.*amp))*(.25+.9*amp);
+    gl_FragColor=vec4(col*(o*(.30+.75*amp)+sweep+heart)*show*smoothstep(1.,.8,r),1.); }` });
+const core = new THREE.Mesh(new THREE.PlaneGeometry(.78, .78), coreMat); core.position.z = -CFG.radius + .36; rig.add(core);
+const TONE = { idle:new THREE.Color(.30, .66, .95), listen:new THREE.Color(1, .68, .30), think:new THREE.Color(.55, .70, 1), speak:new THREE.Color(.45, .88, 1) };
+const caption = makePanel({ name:'caption', at:0, arc:50, y:-1.02, h:.5, w:860, hz:12, draw({ g, cv:{ width:w, height:h } }) {
+  g.clearRect(0, 0, w, h); if (!captionOn()) return;
+  const wrap = (s, size, weight) => { g.font = `${weight} ${size}px ${FONT}`; const out = ['']; for (const x of s.split(' ')) { const t = out[out.length - 1] ? out[out.length - 1] + ' ' + x : x; if (g.measureText(t).width > w - 70 && out[out.length - 1]) out.push(x); else out[out.length - 1] = t; } return out; };
+  let y = 46;
+  if (ai.heard) { const own = !ai.line, L = wrap(`You: ${ai.heard}`, own ? 36 : 27, 300);  (own ? L.slice(-3) : L.slice(-1)).forEach((s, i) => text(g, (own ? L.length > 3 : L.length > 1) && !i ? '…' + s.replace(/^You: /, '') : s, w / 2, y + (own ? 6 : -4) + i * 44, own ? 36 : 27, own ? WHITE : DIM, 300, 'center')); y += own ? 0 : 46; }
+  const line = ai.line || (ai.state === 'think' ? '' : ''); if (line) { let z = 40, L = wrap(line, z, 500); while (L.length * z * 1.18 > h - y + 14 && z > 22) L = wrap(line, --z, 500); L.slice(0, 6).forEach((s, i) => text(g, s, w / 2, y + 6 + i * z * 1.18, z, ai.state === 'listen' ? AMBER : WHITE, 500, 'center')); }
+}});
+const captionOn = () => ai.state === 'listen' || ai.state === 'think' || ai.state === 'speak' || now0() - ai.lineAt < 5;
+let capShow = 0;
+function tickAI(dt, now) {
+  ai.kick *= Math.exp(-7 * dt); const t = now / 1000, s = ai.state;
+  const talkWave = .30 + .22 * Math.sin(t * 9.1) * Math.sin(t * 3.7) + .16 * Math.sin(t * 15.3);
+  ai.want = s === 'speak' ? clamp(talkWave + ai.kick * .5, .08, 1) : s === 'listen' ? .10 + ai.kick * .65 : s === 'think' ? .10 : .02;
+  ai.amp += (ai.want - ai.amp) * (1 - Math.exp(-14 * dt));
+  const u = coreMat.uniforms; u.time.value = calm ? t * .3 : t; u.amp.value = calm ? ai.amp * .4 : ai.amp; u.spin.value += ((s === 'think' ? 1 : 0) - u.spin.value) * (1 - Math.exp(-6 * dt));
+  u.col.value.lerp(TONE[s] || TONE.idle, 1 - Math.exp(-6 * dt)); u.show.value = S.started ? (s === 'idle' ? .75 : 1.15) * (1 - .85 * S.openAmt) : .5;
+  core.scale.setScalar(1 + .12 * ai.amp + S.pulse * .06);
+  capShow += ((captionOn() ? 1 : 0) - capShow) * (1 - Math.exp(-8 * dt));
+  // with a panel open, the subtitles slide below it
+  const half = (view.back + CFG.radius) * Math.tan((S.split ? 80 : camera.fov) * D2R / 2);
+  let py = 0, yaw = 0; if (S.mode === 'look') { eul.setFromQuaternion(camera.quaternion, 'YXZ'); yaw = eul.y; py = Math.tan(clamp(eul.x, -.9, .9)) * CFG.radius; }   // stay in front of you while you look around
+  const turn = Math.atan2(Math.sin(yaw - caption.pivot.rotation.y), Math.cos(yaw - caption.pivot.rotation.y)); caption.pivot.rotation.y += turn * (1 - Math.exp(-10 * dt));
+  const wideDeg = 2 * Math.atan(half * innerWidth / innerHeight * (S.split ? .5 : 1) / (view.back + CFG.radius)) / D2R, fit = Math.min(1, wideDeg * .95 / 50);
+  caption.mesh.scale.setScalar(fit); caption.mesh.position.z = CFG.radius * (fit - 1);
+  caption.pivot.position.y = py + THREE.MathUtils.lerp(S.mode === 'look' ? -1.27 : -1.02, -Math.min(half - .3, half * .72 + .25), S.openAmt); caption.mesh.material.uniforms.dim.value = capShow;
+  const st = panels.find(p => p.name === 'status'); st.mesh.material.uniforms.dim.value *= 1 - capShow;
+  for (const x of ai.timers.filter(x => x.end <= Date.now())) { ai.timers = ai.timers.filter(y => y !== x); blip(true); S.pulse = 1; if (s === 'listen') dropRec(); speak(x.label ? `Your ${x.label} timer is done.` : 'Your timer is done.'); }
+}
+const hintAI = () => ai.timers.length ? `Timer ${(z => `${Math.floor(z / 60)}:${String(z % 60).padStart(2, '0')}`)(Math.max(0, Math.ceil((ai.timers[0].end - Date.now()) / 1000)))}` : ai.wake ? `Say “${ai.name}” to talk` : S.handsReady ? 'Pinch here to talk' : phone ? 'Tap the centre to talk' : 'Press A to talk';
+
+/* ── Assistant window ── */
+const renderLog = () => { const L = $('aiLog'); L.replaceChildren(...ai.log.map(([who, s]) => { const p = document.createElement('p'), b = document.createElement('b'); b.textContent = who; p.append(b, ' ' + s); return p; })); L.hidden = !ai.log.length; L.scrollTop = L.scrollHeight; };
+function syncAI() { $('bWake').setAttribute('aria-pressed', ai.wake); $('bWake').textContent = `Listen for “${ai.name}”`; $('askText').placeholder = `Ask ${ai.name}`; $('aiTitle').textContent = ai.name; }
+function fillVoices() { const L = (synth?.getVoices() || []).filter(v => /^en/i.test(v.lang)), s = $('aiVoice'); s.replaceChildren(new Option('Automatic (British, calm)', ''), ...L.map(v => new Option(`${v.name} (${v.lang})`, v.voiceURI))); s.value = ai.voice; if (s.selectedIndex < 0) s.selectedIndex = 0; }
+synth?.addEventListener?.('voiceschanged', fillVoices);
+function openAI() { fillVoices(); $('aiName').value = ai.name; $('aiYou').value = ai.you; $('aiKey').value = ai.key; $('aiModel').value = ai.model; $('aiWeb').checked = ai.web; $('aiGreet').checked = ai.greet; $('aiKeep').checked = !!store.get('ai', {}).key; $('aiAccent').value = ai.accent; $('aiRate').value = ai.rate; $('ai').showModal(); renderLog(); }
+$('aiForm').onsubmit = () => { Object.assign(ai, { name:$('aiName').value.trim() || CFG.assistant, you:$('aiYou').value.trim(), key:$('aiKey').value.trim(), model:$('aiModel').value, web:$('aiWeb').checked, greet:$('aiGreet').checked, voice:$('aiVoice').value, accent:$('aiAccent').value, rate:+$('aiRate').value }); saveAI($('aiKeep').checked); syncAI(); if (ai.state === 'idle') rest(); };
+$('aiCancel').onclick = () => $('ai').close();
+$('aiTest').onclick = () => { const old = [ai.voice, ai.rate]; ai.voice = $('aiVoice').value; ai.rate = +$('aiRate').value; ai.byVoice = false; hush(); speak(`This is how ${$('aiName').value || ai.name} sounds.`); [ai.voice, ai.rate] = old; };
+$('bAI').onclick = openAI; $('bTalk').onclick = talk;
+$('bWake').onclick = () => { if (!SR) return note('This browser cannot listen. Use Chrome or Edge for voice.'); ai.wake = !ai.wake; saveAI(!!store.get('ai', {}).key); syncAI(); if (ai.state === 'idle') rest(); if (ai.wake) note(`Listening for “${ai.name}”. While this is on, your browser may send microphone sound to its speech service.`, 8000); };
+$('askForm').onsubmit = e => { e.preventDefault(); const t = $('askText').value; $('askText').value = ''; $('askText').blur(); ask(t); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (ai.state === 'idle') dropRec(); } else if (ai.state === 'idle' && S.started) rest(); });
+syncAI(); if (!SR) $('bWake').hidden = true;
 
 /* ───────── Controls ───────── */
 let idleTimer;
@@ -949,14 +1303,15 @@ for (const n in SKIES) $('sSky').add(new Option(n, n));
 $('sSky').onchange = e => { sky.pick = e.target.value; e.target.blur(); };
 $('sTime').onchange = e => { sky.time = e.target.value; e.target.blur(); };
 const cycle = id => { const s = $(id); s.selectedIndex = (s.selectedIndex + 1) % s.options.length; s.onchange({ target:s }); };
-addEventListener('keydown', e => { if (!S.started || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return; 
+addEventListener('keydown', e => { if (!S.started || /^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName) || $('ai').open || e.ctrlKey || e.metaKey || e.altKey) return; 
   if ((e.key === 'Enter' || e.key === ' ') && e.target.tagName !== 'BUTTON') { e.preventDefault(); return select(S.best); }
   if (e.key === 'Escape') { if (S.open) select(); return; }
   if (e.key === 'w' || e.key === 'W') { wake(); return cycle('sSky'); } if (e.key === 't' || e.key === 'T') { wake(); return cycle('sTime'); }
+  if (e.key === 'a' || e.key === 'A') { e.preventDefault(); return talk(); }
   const f = { m:'mode', v:'see', c:'centre', s:'split', f:'full' }[e.key.toLowerCase()]; if (f) { wake(); act[f](); } });
 if (!document.fullscreenEnabled) $('bFull').hidden = true;
 
-function begin() { S.started = true; S.t0 = performance.now(); $('gate').classList.add('gone'); $('bar').hidden = false; syncBar(); wake(); loadWeather(); }
+function begin() { S.started = true; S.t0 = performance.now(); $('gate').classList.add('gone'); $('bar').hidden = false; syncBar(); wake(); loadWeather(); synth?.getVoices(); if (ai.greet) greet(); else rest(); }
 function fallBack(err) {
   S.input = 'mouse'; S.face = null;
   const how = phone ? 'Drag to look around.' : 'Your mouse steers the screen for now.';
@@ -1077,6 +1432,7 @@ function tick(now) {
   // the amber ring closes as your thumb and forefinger come together
   const hand = now - S.handSeen < 350, grip = hand ? clamp(.45 + S.gap * .8, .45, 1.3) : 1;
   rIn.scale.setScalar(rIn.scale.x + (grip + S.pulse * .5 - rIn.scale.x) * (1 - Math.exp(-16 * dt)));
+  tickAI(dt, now);
   motes.material.opacity = .7; motes.rotation.y = drift * .008;
 
   if (S.input === 'face' && S.started) {
@@ -1086,6 +1442,7 @@ function tick(now) {
   } else status = best ? best.name : S.input === 'gyro' ? 'Turn to look around' : phone ? 'Drag to look around' : 'Mouse control';
 
   const how = S.handsReady ? 'pinch' : phone ? 'tap' : 'click';
+  if (/^(Tracking your head|Turn to look around|Drag to look around|Mouse control)$/.test(status)) status = hintAI();
   if (best && status === best.name) status = `${best.name}: ${how} to open`;
 
   if (S.split) {
