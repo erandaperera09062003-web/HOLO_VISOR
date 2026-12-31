@@ -1162,7 +1162,7 @@ const EXPAND = [[/\b(i)'?m\b/g, 'i am'], [/\b(he|she|it|that|there|here|what|who
 const LEAD = /^(?:(?:hey|ok|okay|hi|hello|please|yo|well(?! done)|so|um|uh|er|alright|right|now|and|then|also|just|quickly|kindly|actually|maybe|go on|would you mind|do you mind|can you|could you|would you|will you|can we|could we|can i|could i|may i|i want you to|i would like you to|i need you to|i would like to|i want to|i need to|i would love to|i would like|you should|you can|do me a favor and|do me a favour and|go ahead and|try to|help me|let us|lets|let me|that is enough|that is it|i think you should|i think|it would be nice to|i am ready to|time to)\s+)+(?=\S)/;
 const TAIL = /(?:\s+(?:please|for me|now|right now|thanks|thank you|quickly|again|will you|would you|can you|buddy|mate|my friend|dear|sir|if you can|if you do not mind|real quick|at once|immediately))+$/;
 const expand = s => { let q = bare(s); for (const [a, b] of EXPAND) q = q.replace(a, b); return q.replace(/\s+/g, ' ').trim(); };
-function plain(raw) { let q = expand(raw), n = bare(ai.name); q = q.replace(new RegExp(`^(?:hey |ok |okay |hi |hello )?${n.replace(/[^\p{L}\p{N} ]/gu, '')} (?=\\S)`, 'u'), '').replace(new RegExp(` ${n.replace(/[^\p{L}\p{N} ]/gu, '')}$`, 'u'), ''); return q.replace(LEAD, '').replace(TAIL, '').trim(); }
+function plain(raw) { let q = expand(raw), n = bare(ai.name); if (/\b(?:call you|call yourself|name is|name to|yourself(?: to)?|be called) \S+$/.test(q)) return q.replace(LEAD, ''); q = q.replace(new RegExp(`^(?:hey |ok |okay |hi |hello )?${n.replace(/[^\p{L}\p{N} ]/gu, '')} (?=\\S)`, 'u'), '').replace(new RegExp(` ${n.replace(/[^\p{L}\p{N} ]/gu, '')}$`, 'u'), ''); return q.replace(LEAD, '').replace(TAIL, '').trim(); }
 const FILL = new Set('the a an my your our this that these those it its to for of in on at up me us with and some one same current panel panels card cards box boxes window windows screen tab section widget page please now just setting settings option options button mode here there back too also'.split(' '));
 const onlyFill = s => s.split(' ').every(w => !w || FILL.has(w));
 
@@ -1371,6 +1371,7 @@ async function command(raw) {
   let s = q.replace(/^(turn|switch|put|shut) (?!on\b|off\b)(.+) (on|off)$/, '$1 $3 $2').replace(/^shut off/, 'turn off').replace(/^put off/, 'turn off').replace(/^bring (.+) up$/, 'bring up $1').replace(/^pull (.+) up$/, 'pull up $1').replace(/^(?:make|get) (.+) (bigger|larger)$/, 'enlarge $1').replace(/^(?:make) (.+) (smaller)$/, 'shrink $1').replace(/^(put|take) (.+) away$/, '$1 away $2').replace(/^change (?:the )?(weather|background|sky|time of day)$/, 'open $1 menu').replace(/^(?:see|let us see) /, 'see ').replace(/^open (.+) up$/, 'open $1').replace(/^(?:where (?:is|are)|i can not find|find)(?: the| my)? /, 'open ');
   if (!QUESTION.test(s)) {
     const v = pluck(s, VERB_LEX, true), t = pluck(v ? v.rest : s, TARGET_LEX, false, true);
+    if (v && t && (v.id === 'on' || v.id === 'off') && ['setGreet', 'setWeb'].includes(t.id)) return toggle(t.id, v.id === 'on');
     if (v && t && onlyFill(t.rest)) return v.id === 'open' || v.id === 'on' ? openThing(t.id) : closeThing(t.id);
     if (v && onlyFill(v.rest)) {
       if (v.id === 'close' || v.id === 'off') return closeThing();
