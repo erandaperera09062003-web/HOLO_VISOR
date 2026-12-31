@@ -386,6 +386,30 @@ async function loadWeather() {
 }
 const freshen = () => { if (S.started && !document.hidden && wx.at && Date.now() - wx.at > 3e5) loadWeather(); };   // every 5 minutes
 setInterval(freshen, 3e4); document.addEventListener('visibilitychange', freshen);
+/* Small line icon for a weather name, drawn around (x, y), about 64 wide */
+function skyIcon(g, name, x, y, night) {
+  const has = re => re.test(name), path = (f, c = ICE, w = 4) => { g.beginPath(); f(); g.strokeStyle = c; g.lineWidth = w; g.stroke(); };
+  g.save(); g.translate(x, y); g.lineCap = g.lineJoin = 'round';
+  const sun = (cx, cy, R) => { path(() => g.arc(cx, cy, R, 0, 7), AMBER); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; path(() => { g.moveTo(cx + Math.cos(a) * (R + 6), cy + Math.sin(a) * (R + 6)); g.lineTo(cx + Math.cos(a) * (R + 12), cy + Math.sin(a) * (R + 12)); }, AMBER); } };
+  const moon = (cx, cy, R) => path(() => { g.arc(cx, cy, R, .35, 4.36); g.quadraticCurveTo(cx - R * .1, cy + R * .1, cx + R * .94, cy + R * .34); }, WHITE);
+  const orb = night ? moon : sun;
+  const cloud = dy => path(() => { g.moveTo(-20, 12 + dy); g.arc(-18, 0 + dy, 12, Math.PI * .55, Math.PI * 1.45); g.arc(0, -8 + dy, 16, Math.PI * 1.08, Math.PI * 1.9); g.arc(18, 1 + dy, 11, Math.PI * 1.45, Math.PI * .5); g.closePath(); g.fillStyle = '#0c2a42'; g.fill(); });
+  const lines = (n, f) => { for (let i = 0; i < n; i++) f((i - (n - 1) / 2) * 15); };
+  const wavy = (yy, w, c) => path(() => { g.moveTo(-w, yy); g.bezierCurveTo(-w / 3, yy - 10, w / 3, yy + 10, w, yy); }, c);
+  if (has(/rain|drizzle|shower|snow|hail|thunder|blizzard/i)) {
+    if (has(/sun shower/i) && !night) sun(16, -16, 9);
+    cloud(-8);
+    if (has(/thunder/i)) { path(() => { g.moveTo(3, 6); g.lineTo(-7, 20); g.lineTo(3, 20); g.lineTo(-4, 33); }, AMBER); if (has(/hail/i)) lines(2, dx => { g.beginPath(); g.arc(dx * 2.4, 22, 3.5, 0, 7); g.fillStyle = WHITE; g.fill(); }); }
+    else if (has(/snow|blizzard/i)) lines(3, dx => { for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; path(() => { g.moveTo(dx - Math.cos(a) * 5, 22 - Math.sin(a) * 5); g.lineTo(dx + Math.cos(a) * 5, 22 + Math.sin(a) * 5); }, WHITE, 2.5); } });
+    else lines(has(/light|drizzle/i) ? 2 : 3, dx => path(() => { g.moveTo(dx + 3, 14); g.lineTo(dx - 2, has(/drizzle/i) ? 20 : 29); }));
+  } else if (has(/fog|mist|haz/i)) { wavy(-14, 24); wavy(0, 30); wavy(14, 24); }
+  else if (has(/dust|sand/i)) { wavy(-14, 24, AMBER); wavy(0, 30, AMBER); wavy(14, 20, AMBER); }
+  else if (has(/wind|gale|breez/i)) { path(() => { g.moveTo(-28, -8); g.lineTo(8, -8); g.arc(8, -17, 9, Math.PI / 2, -Math.PI * .8, true); }); path(() => { g.moveTo(-28, 5); g.lineTo(18, 5); g.arc(18, 14, 9, -Math.PI / 2, Math.PI * .8); }); path(() => { g.moveTo(-20, 18); g.lineTo(0, 18); }); }
+  else if (has(/overcast/i)) cloud(2);
+  else if (has(/partly|mostly/i)) { orb(15, -14, 10); cloud(6); }
+  else orb(0, 0, 15);
+  g.restore();
+}
 const weather = makePanel({ name:'Weather', at:60, arc:24, h:1.5, w:560, hz:3, focusable:true, draw(p) {
   const { g, cv:{ width:w, height:h } } = p;
   frame(p, 'Weather');
@@ -400,17 +424,20 @@ const weather = makePanel({ name:'Weather', at:60, arc:24, h:1.5, w:560, hz:3, f
   g.fillStyle = AMBER; g.beginPath(); g.arc(57, 137, 11, Math.PI * .86, Math.PI * 2.14); g.lineTo(57, 162); g.closePath(); g.fill();   // map pin
   g.fillStyle = '#0a2236'; g.beginPath(); g.arc(57, 136, 4, 0, 7); g.fill();
   text(g, where, 80, 154, sz, WHITE, 500);
-  text(g, `${Math.round(n.temperature_2m)}°`, 38, 308, 160, WHITE);
-  if (Number.isFinite(n.apparent_temperature)) { text(g, 'Feels like', w - 44, 236, 30, DIM, 300, 'right'); text(g, `${Math.round(n.apparent_temperature)}°`, w - 44, 298, 62, WHITE, 300, 'right'); }
-  const nm = liveSky().name; text(g, nm, 44, 366, nm.length > 20 ? 38 : 44, ICE);
-  text(g, 'Humidity', 44, 436, 32, DIM); text(g, `${n.relative_humidity_2m}%`, w - 44, 436, 40, WHITE, 300, 'right'); meter(g, 44, 456, w - 88, n.relative_humidity_2m / 100);
-  text(g, 'Wind', 44, 534, 32, DIM); text(g, `${Math.round(n.wind_speed_10m)} km/h`, w - 44, 534, 40, WHITE, 300, 'right');
-  const T = wx.hours, lo = Math.min(...T), hi = Math.max(...T), top = 624, bot = h - 122;
-  text(g, `Next 12 hours, ${Math.round(lo)}° to ${Math.round(hi)}°`, 44, 596, 30, DIM);
+  text(g, `${Math.round(n.temperature_2m)}°`, 38, 294, 144, WHITE);
+  if (Number.isFinite(n.apparent_temperature)) { text(g, 'Feels like', w - 44, 226, 30, DIM, 300, 'right'); text(g, `${Math.round(n.apparent_temperature)}°`, w - 44, 288, 62, WHITE, 300, 'right'); }
+  // condition name, as large as fits
+  const nm = liveSky().name; let ns = 60; g.font = `500 ${ns}px ${FONT}`; while (g.measureText(nm).width > w - 172 && ns > 28) g.font = `500 ${--ns}px ${FONT}`;
+  skyIcon(g, nm, 78, 352, solar().night > .5); text(g, nm, 128, 352 + ns * .36, ns, WHITE, 500);
+  text(g, 'Humidity', 44, 452, 32, DIM); text(g, `${n.relative_humidity_2m}%`, w - 44, 452, 40, WHITE, 300, 'right'); meter(g, 44, 470, w - 88, n.relative_humidity_2m / 100);
+  text(g, 'Wind', 44, 546, 32, DIM); text(g, `${Math.round(n.wind_speed_10m)} km/h`, w - 44, 546, 40, WHITE, 300, 'right');
+  const T = wx.hours, lo = Math.min(...T), hi = Math.max(...T), top = 630, bot = h - 122;
+  text(g, `Next 12 hours, ${Math.round(lo)}° to ${Math.round(hi)}°`, 44, 604, 30, DIM);
   g.beginPath(); T.forEach((v, i) => { const x = 44 + i / (T.length - 1) * (w - 100), y = bot - (v - lo) / (hi - lo || 1) * (bot - top); i ? g.lineTo(x, y) : g.moveTo(x, y); });
   g.strokeStyle = ICE; g.lineWidth = 4; g.stroke();
   text(g, `Updated ${new Date(wx.at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', hour12:false })}${rough}`, 44, h - 68, 28, DIM);
-  if (n.sources > 1) text(g, `${n.agree} of ${n.sources} forecasts agree`, 44, h - 32, 28, DIM);
+  if (sky.pick !== 'live') { g.save(); g.beginPath(); g.rect(0, 0, w - 62, h); g.clip(); text(g, `Preview: ${sky.pick}`, 44, h - 32, 28, AMBER); g.restore(); }
+  else if (n.sources > 1) text(g, `${n.agree} of ${n.sources} forecasts agree`, 44, h - 32, 28, DIM);
 }});
 
 /* Direction tape along the top */
