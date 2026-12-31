@@ -56,7 +56,13 @@
   #ai .two { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; }
   #ai .row { display:flex; flex-wrap:wrap; gap:10px; }
   #ai .hint { font-size:14px; line-height:1.45; color:#8fb3c4; margin-top:-8px; }
+  #ai summary { cursor:pointer; min-height:44px; display:flex; align-items:center; font-size:16px; }
+  #ai summary::before { content:'+'; width:20px; color:var(--amber); }
+  #ai details[open] summary::before { content:'–'; }
+  #ai details p { font-size:15px; line-height:1.5; color:#a5c6d6; margin-bottom:8px; }
+  #ai details b { display:block; color:var(--ice); font-weight:500; }
   #aiLog { max-height:180px; overflow:auto; padding:12px; background:#030b14; border:1px solid #1d4a66; display:grid; gap:8px; font-size:15px; line-height:1.4; }
+  .lit { outline:2px solid var(--amber) !important; outline-offset:5px; }
   #aiLog[hidden] { display:none; }
   #aiLog b { color:var(--amber); font-weight:500; }
   #bar.idle:not(:focus-within) { opacity:0; pointer-events:none; }
@@ -117,6 +123,15 @@
     </div>
     <label class="tick"><input id="aiWeb" type="checkbox"> Let the AI search the web. This costs extra.</label>
     <label class="tick"><input id="aiGreet" type="checkbox"> Greet me when the portal starts.</label>
+    <details><summary>What you can say</summary>
+      <p>Say it your own way. These are only examples.</p>
+      <p><b>Panels</b> “Open the weather”, “Open the clock”, “Next panel”, “Show all panels one by one”, “Close it”</p>
+      <p><b>Settings</b> “Open settings”, “Open all the settings one by one”, “Open the voice settings”, “Speak slower”, “Speak louder”, “Mute”, “Change your voice”, “Call me Sam”, “Your name is Nova”, “Turn on headset view”, “Change mode”, “Save settings”, “Close settings”</p>
+      <p><b>The day</b> “How’s the day?”, “How’s tomorrow?”, “Will it rain?”, “When is sunset?”, “How long until midnight?”</p>
+      <p><b>Useful</b> “Weather in London”, “What time is it in Tokyo?”, “Remind me to call Mum in 20 minutes”, “15 percent of 200”, “10 km to miles”</p>
+      <p><b>The sky</b> “Show me snow at night”, “Make it sunset”, “Live weather”</p>
+      <p><b>Friendly talk</b> “How are you?”, “I had a bad day”, “Tell me a joke”, “I’m bored”, “Let’s play a game”, “Good night”, “Stop”</p>
+    </details>
     <div class="row"><button class="main" type="submit">Save</button><button type="button" id="aiTest">Hear the voice</button><button type="button" id="aiCancel">Cancel</button></div>
   </form>
 </dialog>
@@ -384,11 +399,11 @@ async function fetchWeather(lat, lon, place, src) {
   wx.src = src; const run = ++wxRun, q = `latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}`, api = `https://api.open-meteo.com/v1/forecast?${q}`;   // about 100 m
   try {
     const [j, ...more] = await Promise.all([
-      getJSON(`${api}&current=${NOW_VARS}&hourly=temperature_2m&daily=sunrise,sunset&past_days=1&forecast_days=2&timeformat=unixtime&timezone=auto`),
+      getJSON(`${api}&current=${NOW_VARS}&hourly=temperature_2m&daily=sunrise,sunset,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&past_days=1&forecast_days=2&timeformat=unixtime&timezone=auto`),
       ...MODELS.map(m => getJSON(`${api}&current=${NOW_VARS}&models=${m}`).then(x => x.current).catch(() => null))]);
     if (run !== wxRun) return;
     const from = Math.max(0, j.hourly.time.findIndex(t => t >= Date.now() / 1000 - 3600));
-    Object.assign(wx, { now:consensus(j.current, more), hours:j.hourly.temperature_2m.slice(from, from + 12), rise:j.daily.sunrise, set:j.daily.sunset, lat, lon, state:'ok', at:Date.now() });
+    Object.assign(wx, { now:consensus(j.current, more), hours:j.hourly.temperature_2m.slice(from, from + 12), rise:j.daily.sunrise, set:j.daily.sunset, days:(j.daily.time || []).map((start, i) => ({ start, name:CODE[j.daily.weather_code[i]], high:Math.round(j.daily.temperature_2m_max[i]), low:Math.round(j.daily.temperature_2m_min[i]), rain:j.daily.precipitation_probability_max?.[i] })), lat, lon, state:'ok', at:Date.now() });
     if (place) wx.place = place; else if (!wx.place) wx.place = coords(lat, lon);
     getJSON(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}&current=pm2_5,dust`).then(a => wx.air = a.current).catch(() => {});   // optional: haze and dust
   } catch (e) { console.warn('Weather', e); if (!wx.now) wx.state = 'fail'; }
@@ -983,9 +998,9 @@ function drawGlass() {
    Everything else goes to a real AI model once you add your own key in the Assistant window. */
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('visor.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem('visor.' + k) : localStorage.setItem('visor.' + k, JSON.stringify(v)); } catch {} } };
 const enLocale = /^en-(GB|US|IN|AU)$/.test(navigator.language) ? navigator.language : 'en-GB';
-const ai = { ...{ name:CFG.assistant, you:'', key:'', model:'claude-haiku-5-5', web:false, wake:false, greet:true, voice:'', rate:1.02, accent:enLocale }, ...store.get('ai', {}),
-  state:'idle', amp:0, want:0, kick:0, heard:'', line:'', lineAt:-99, run:0, history:[], timers:[], log:[], lastSaid:'', byVoice:false };
-const saveAI = remember => { const { name, you, key, model, web, wake, greet, voice, rate, accent } = ai; store.set('ai', { name, you, key:remember ? key : '', model, web, wake, greet, voice, rate, accent }); };
+const ai = { ...{ name:CFG.assistant, you:'', key:'', model:'claude-haiku-5-5', web:false, wake:false, greet:true, voice:'', rate:1.02, accent:enLocale }, 
+  state:'idle', amp:0, want:0, kick:0, heard:'', line:'', lineAt:-99, run:0, history:[], timers:[], volume:1, expect:null, guess:0, toldKey:0, log:[], lastSaid:'', byVoice:false, ...store.get('ai', {}) };
+const saveAI = remember => { const { volume, name, you, key, model, web, wake, greet, voice, rate, accent } = ai; store.set('ai', { volume, name, you, key:remember ? key : '', model, web, wake, greet, voice, rate, accent }); };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition, synth = window.speechSynthesis;
 const note = (m, t = 6000) => { say(m); setTimeout(() => { if ($('msg').textContent === m) say(''); }, t); };
 const logTurn = (who, s) => { ai.log.push([who, s]); if (ai.log.length > 40) ai.log.shift(); renderLog(); };
@@ -1007,10 +1022,10 @@ function nextLine() {
   dropRec(); setState('speak'); ai.line = s; ai.lineAt = now0(); ai.kick = 1;
   const done = () => { if (utter !== me) return; clearTimeout(speakDog); utter = null; ai.lineAt = now0(); nextLine(); };
   let me;
-  if (synth && window.SpeechSynthesisUtterance) {
+  if (synth && window.SpeechSynthesisUtterance && ai.volume > 0) {
     me = new SpeechSynthesisUtterance(s); const v = pickVoice(); if (v) { me.voice = v; me.lang = v.lang; } else me.lang = ai.accent;
-    me.rate = ai.rate; me.pitch = .95; me.onboundary = () => ai.kick = 1; me.onend = done; me.onerror = done; utter = me; synth.speak(me);
-  } else { me = {}; utter = me; }
+    me.rate = ai.rate; me.pitch = .95; me.volume = ai.volume; me.onboundary = () => ai.kick = 1; me.onend = done; me.onerror = done; utter = me; synth.speak(me);
+  } else { me = {}; utter = me; if (!ai.volume) return void (speakDog = setTimeout(done, 1200 + s.length * 55)); }
   speakDog = setTimeout(() => { synth?.cancel(); done(); }, 2500 + s.length * 105 / ai.rate);          // some browsers never report the end
 }
 function hush() { spoken = []; streaming = false; clearTimeout(speakDog); utter = null; synth?.cancel(); }
@@ -1030,7 +1045,7 @@ function micError(code) {
   else if (code === 'network') note('Voice recognition needs an internet connection. You can type instead.');
   else if (code === 'audio-capture') { ai.wake = false; syncAI(); note('No microphone was found. You can type instead.'); }
 }
-const bare = s => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}\s'°:+-]/gu, ' ').replace(/\s+/g, ' ').trim();
+const bare = s => s.replace(/[’‘]/g, "'").toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}\s'°:+-]/gu, ' ').replace(/\s+/g, ' ').trim();
 function near(a, b) {   // same word, allowing one misheard letter in longer names
   if (a === b) return true; if (b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
   let i = 0, j = 0, miss = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++miss > 1) return false; if (a.length > b.length) i++; else if (a.length < b.length) j++; else { i++; j++; } } }
@@ -1070,15 +1085,15 @@ async function findPlace(name) {
   hint = { uk:'united kingdom', england:'england', usa:'united states', us:'united states', uae:'united arab emirates' }[hint] || hint;
   return hits.find(h => hint && [h.country, h.admin1, h.admin2, h.country_code].some(x => x && (x.toLowerCase().includes(hint) || hint.includes(x.toLowerCase())))) || hits[0] || null;
 }
-async function placeWeather(name) {
-  const p = await findPlace(name); if (!p) return null;
-  const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=${NOW_VARS}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto`);
+async function placeWeather(name) { const p = await findPlace(name); return p ? forecast(p.latitude, p.longitude, [p.name, p.country].filter(Boolean).join(', ')) : null; }
+async function forecast(lat, lon, label) {
+  const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=${NOW_VARS}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto`);
   const day = i => ({ condition:CODE[j.daily.weather_code[i]], high_c:Math.round(j.daily.temperature_2m_max[i]), low_c:Math.round(j.daily.temperature_2m_min[i]), rain_chance_percent:j.daily.precipitation_probability_max[i] });
-  return { place:[p.name, p.country].filter(Boolean).join(', '), local_time:j.current.time, now:{ temperature_c:Math.round(j.current.temperature_2m), feels_like_c:Math.round(j.current.apparent_temperature), condition:CODE[j.current.weather_code], humidity_percent:j.current.relative_humidity_2m, wind_kmh:Math.round(j.current.wind_speed_10m) }, today:day(0), tomorrow:day(1), day_after:day(2) };
+  return { place:label, local_time:j.current.time, now:{ temperature_c:Math.round(j.current.temperature_2m), feels_like_c:Math.round(j.current.apparent_temperature), condition:CODE[j.current.weather_code], humidity_percent:j.current.relative_humidity_2m, wind_kmh:Math.round(j.current.wind_speed_10m) }, today:day(0), tomorrow:day(1), day_after:day(2) };
 }
 async function moveTo(name) { const p = await findPlace(name); if (!p) return null; CFG.place = [p.latitude, p.longitude, [p.name, p.country].filter(Boolean).join(', ')]; wx.src = 'set'; wx.err = 0; await loadWeather(); return CFG.place[2]; }
 function goHome() { CFG.place = null; wx.src = null; wx.lat = null; wx.place = ''; loadWeather(); }
-function setTimer(sec, label = '') { sec = Math.round(sec); if (!(sec > 0 && sec <= 86400)) return false; ai.timers.push({ end:Date.now() + sec * 1000, label }); ai.timers.sort((a, b) => a.end - b.end); return true; }
+function setTimer(sec, label = '', remind = false) { sec = Math.round(sec); if (!(sec > 0 && sec <= 86400)) return false; ai.timers.push({ end:Date.now() + sec * 1000, label, remind }); ai.timers.sort((a, b) => a.end - b.end); return true; }
 const span = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.round(s % 60), u = (n, w) => n ? `${n} ${w}${n > 1 ? 's' : ''}` : ''; return [u(h, 'hour'), u(m, 'minute'), u(x, 'second')].filter(Boolean).join(' '); };
 function doAction(a, o = {}) {
   if (a === 'open_panel') { const p = panels.find(q => q.focusable && q.name.toLowerCase() === String(o.panel || '').toLowerCase()); if (!p) return 'No such panel'; if (S.open !== p) { S.open = null; select(p); } return `${p.name} is open`; }
@@ -1091,54 +1106,421 @@ function doAction(a, o = {}) {
   return 'Unknown action';
 }
 
-/* ── Free answers, no key needed ── */
-const NUM = { a:1, an:1, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, fifteen:15, twenty:20, thirty:30, forty:40, 'forty five':45, fifty:50, sixty:60, ninety:90, half:.5 };
-const ALIAS = { sunny:'Clear', sun:'Clear', cloudy:'Overcast', clouds:'Overcast', raining:'Rain', rainy:'Rain', storm:'Thunderstorm', lightning:'Thunderstorm', thunder:'Thunderstorm', hail:'Thunderstorm with hail', rainbow:'Sun shower with rainbow', wind:'Windy', snowy:'Snow', snowing:'Snow', foggy:'Fog', misty:'Mist', haze:'Hazy', dust:'Dusty', frost:'Frosty', moon:'Clear', stars:'Clear' };
-async function localAnswer(raw) {
-  let q = bare(raw).replace(/^(?:(?:hey|ok|okay|hi|please|can you|could you|would you|will you|i want you to|now)\s+)+(?=\S)/, '').replace(/\s+(?:please|for me)$/, '').replace(/what's/g, 'what is').replace(/how's/g, 'how is').replace(/when's/g, 'when is'), m;
-  const you = ai.you ? `, ${ai.you}` : '', d = new Date();
-  if (/^(stop|quiet|be quiet|cancel|never ?mind|silence|that is all|that's all)$/.test(q)) return '';
-  if (m = q.match(/^(?:open|show|show me|bring up|pull up)(?: the| my)? (weather|time|clock|device|head)(?: panel| card| box| screen)?$/)) { const n = m[1] === 'clock' ? 'time' : m[1]; doAction('open_panel', { panel:n }); return n === 'weather' && nowWeather() ? `It is ${nowWeather()}.` : `Here is the ${n} panel.`; }
-  if (/^(close|hide|dismiss|shut)( it| that| this| the panel| the card| the box| the (weather|time|device|head)( panel| card| box)?)?$/.test(q)) { if (!S.open) return 'Nothing is open.'; doAction('close_panel'); return 'Closed.'; }
-  if (/^(what time is it|what is the time|time|tell me the time)( now| right now)?$/.test(q)) return `It is ${clock(d)}.`;
-  if (/^(what is (the date|today's date|the date today)|what day is it|what is today|date)( today)?$/.test(q)) return `Today is ${d.toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long', year:'numeric' })}.`;
-  if (/^(?:(?:what is|how is|tell me) )?(?:the )?weather(?: like)?(?: today| now| right now| outside| here)*$/.test(q) || /^how (hot|cold|warm) is it( outside| now)*$/.test(q)) { const n = wx.now; return n ? `It is ${nowWeather()}. It feels like ${Math.round(n.apparent_temperature ?? n.temperature_2m)}, with wind at ${Math.round(n.wind_speed_10m)} kilometres per hour.` : 'The weather has not loaded yet.'; }
-  if (m = q.match(/^(?:(?:what is|how is|tell me) )?(?:the )?weather(?: like)?(?: (today|tomorrow))? (?:in|for|at) (.+?)(?: (now|today|tomorrow|right now))?$/)) {
-    const w = await placeWeather(m[2]); if (!w) return `I could not find ${m[2]}.`;
-    if ([m[1], m[3]].includes('tomorrow')) return `Tomorrow in ${w.place}: ${w.tomorrow.condition.toLowerCase()}, between ${w.tomorrow.low_c} and ${w.tomorrow.high_c} degrees, with a ${w.tomorrow.rain_chance_percent} percent chance of rain.`;
-    return `In ${w.place} it is ${w.now.temperature_c} degrees ${phrase(w.now.condition)}, with a high of ${w.today.high_c} today.`;
+/* ── Every setting, by voice or by the AI ── */
+const FIELDS = { settings:'', name:'aiName', nickname:'aiYou', key:'aiKey', model:'aiModel', accent:'aiAccent', voice:'aiVoice', speed:'aiRate', web:'aiWeb', greeting:'aiGreet', weather:'sSky', time:'sTime' };
+const FIELD_NAMES = { name:'my name', nickname:'what I call you', key:'the A I key', model:'the A I model', accent:'your accent', voice:'my voice', speed:'my speaking speed', web:'web search', greeting:'the greeting', weather:'the weather background', time:'the time of day' };
+function openSetting(f = 'settings') {
+  const id = FIELDS[f]; if (id === undefined) return 'There is no such setting.';
+  if (id[0] === 's') { $('ai').close(); wake(); $(id).focus(); try { $(id).showPicker?.(); } catch {} return `Here is ${FIELD_NAMES[f]} menu.`.replace('Here is the', 'Here is the'); }
+  if (!$('ai').open) openAI(); if (id) { $(id).focus(); $(id).scrollIntoView({ block:'center' }); }
+  return id ? `Here is ${FIELD_NAMES[f]}.` : 'Settings are open.';
+}
+const keepSaved = () => { saveAI(!!store.get('ai', {}).key); syncAI(); if ($('ai').open) loadForm(); };
+const title = s => s.replace(/\b\p{L}/gu, c => c.toUpperCase()).slice(0, 24);
+async function changeSetting(name, value) {
+  const on = value === true || /^(on|true|yes)$/i.test(value), word = on ? 'on' : 'off', v = String(value ?? '').toLowerCase();
+  if (name === 'camera_view') { if (!vid.srcObject) return 'The camera is not running, so there is no camera view.'; S.see = on; syncBar(); return `Camera view is ${word}.`; }
+  if (name === 'headset_split') { S.split = on; syncBar(); return `Headset split is ${word}.`; }
+  if (name === 'full_screen') { try { on ? await document.documentElement.requestFullscreen() : document.fullscreenElement && await document.exitFullscreen(); return on ? 'Full screen is on.' : 'Full screen is off.'; } catch { return 'Your browser only allows that from the keyboard. Please press F.'; } }
+  if (name === 'name_listening') { if (!SR) return 'This browser cannot listen.'; ai.wake = on; keepSaved(); return on ? `I will listen for ${ai.name}.` : 'I will only listen when you press Talk.'; }
+  if (name === 'web_search') { ai.web = on; keepSaved(); return `Web search is ${word}.${on && !ai.key ? ' It needs an A I key to work.' : on ? ' It costs a little extra.' : ''}`; }
+  if (name === 'greeting') { ai.greet = on; keepSaved(); return on ? 'I will greet you when the portal starts.' : 'I will start quietly.'; }
+  if (name === 'click_sound') { CFG.sound = on; return `Click sounds are ${word}.`; }
+  if (name === 'movement') { S.mode = v === 'toggle' ? (S.mode === 'follow' ? 'look' : 'follow') : /look/.test(v) ? 'look' : 'follow'; syncBar(); return S.mode === 'look' ? 'You can look around now.' : 'The screen will follow your head.'; }
+  if (name === 'voice') { const L = (synth?.getVoices() || []).filter(x => /^en/i.test(x.lang)); if (L.length < 2) return 'This device only has one English voice.'; const cur = L.indexOf(pickVoice()); ai.voice = L[(cur + 1) % L.length].voiceURI; keepSaved(); return 'How does this one sound?'; }
+  if (name === 'speed') { ai.rate = v === 'normal' ? 1.02 : clamp(Math.round((ai.rate + (/fast|quick/.test(v) ? .12 : -.12)) * 100) / 100, .8, 1.4); keepSaved(); return v === 'normal' ? 'Back to normal speed.' : /fast|quick/.test(v) ? 'Speaking faster.' : 'Speaking slower.'; }
+  if (name === 'accent') { const a = { british:'en-GB', american:'en-US', indian:'en-IN', australian:'en-AU' }[v]; if (!a) return 'I know British, American, Indian and Australian accents.'; ai.accent = a; keepSaved(); return `Listening for ${/^[ai]/.test(v) ? 'an' : 'a'} ${title(v)} accent.`; }
+  if (name === 'model') { if (!/^(haiku|sonnet|opus)$/.test(v)) return 'You can choose Haiku, Sonnet or Opus.'; ai.model = [...$('aiModel').options].find(o => o.value.includes(v)).value; keepSaved(); return `Using ${title(v)}.${v === 'haiku' ? '' : ' It costs more per question.'}`; }
+  if (name === 'assistant_name') { const n = title(v); if (!n) return 'What should my name be?'; ai.name = n; keepSaved(); return `From now on, I am ${n}.`; }
+  if (name === 'user_name') { ai.you = title(v); keepSaved(); return `Very well, ${ai.you}.`; }
+  return 'There is no such setting.';
+}
+/* "How is the day?" */
+const dayPart = h => h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'night';
+const dayInfo = add => { const t = Date.now() / 1000 + add * 86400; return wx.days?.find(x => t >= x.start && t < x.start + 86400); };
+const rainWords = n => n == null ? '' : n >= 60 ? `, with a ${n} percent chance of rain, so keep an umbrella close` : n >= 30 ? `, with a ${n} percent chance of rain` : ', and rain is unlikely';
+function daySummary(tomorrow) {
+  const d = new Date(), out = [];
+  if (tomorrow) { const t = dayInfo(1); return t ? `Tomorrow looks ${/^(clear|mostly clear|partly cloudy|overcast)$/i.test(t.name) ? t.name.toLowerCase() : `like ${t.name.toLowerCase()}`}, between ${t.low} and ${t.high} degrees${rainWords(t.rain)}.` : 'I do not have the forecast for tomorrow yet.'; }
+  out.push(`It is ${d.toLocaleDateString('en-GB', { weekday:'long' })} ${dayPart(d.getHours())}, ${clock(d)}.`);
+  const md = `${d.getMonth() + 1}-${d.getDate()}`; if (md === '12-31') out.push('It is also New Year\'s Eve.'); if (md === '1-1') out.push('Happy New Year.'); if (md === '12-25') out.push('Merry Christmas.');
+  const t = dayInfo(0), set = wx.set?.find(x => new Date(x * 1000).toDateString() === d.toDateString()), late = d.getHours() >= 19;
+  if (wx.now) out.push(`Outside it is ${Math.round(wx.now.temperature_2m)} degrees ${phrase(liveSky().name)}.`); else out.push('The weather has not loaded yet.');
+  if (late) { const m = dayInfo(1); if (m) out.push(daySummary(true)); }
+  else { if (t) out.push(`Today reaches ${t.high} and drops to ${t.low}${rainWords(t.rain)}.`); if (set * 1000 > Date.now()) out.push(`Sunset is at ${clock(new Date(set * 1000))}.`); }
+  if (battery && !battery.charging && battery.level < .25) out.push(`Your battery is down to ${Math.round(battery.level * 100)} percent.`);
+  if (ai.timers.length) out.push(`You have a timer with ${span((ai.timers[0].end - Date.now()) / 1000)} left.`);
+  return out.join(' ');
+}
+const ALIAS = { sunny:'Clear', 'blue sky':'Clear', gray:'Overcast', grey:'Overcast', shower:'Showers', thunderstorms:'Thunderstorm', storms:'Thunderstorm', breeze:'Breezy', sand:'Sandstorm', heat:'Hot', winter:'Snow', summer:'Hot', moonlight:'Clear', hailstorm:'Thunderstorm with hail', snowstorm:'Blizzard', 'lots rain':'Heavy rain', sun:'Clear', cloudy:'Overcast', clouds:'Overcast', raining:'Rain', rainy:'Rain', storm:'Thunderstorm', lightning:'Thunderstorm', thunder:'Thunderstorm', hail:'Thunderstorm with hail', rainbow:'Sun shower with rainbow', wind:'Windy', snowy:'Snow', snowing:'Snow', foggy:'Fog', misty:'Mist', haze:'Hazy', dust:'Dusty', frost:'Frosty', moon:'Clear', stars:'Clear' };
+/* ── Understanding what you say (free, works without a key) ──
+   1. command(): opening, closing, settings, questions about time, weather, sums, timers. Any wording built from the word lists below.
+   2. chat(): friendly talk. Compares your sentence with the examples in TALK and picks the closest meaning. Add your own lines there. */
+const EXPAND = [[/\b(i)'?m\b/g, 'i am'], [/\b(he|she|it|that|there|here|what|who|where|when|how|why)'s\b/g, '$1 is'], [/\bwhats\b/g, 'what is'], [/\bhows\b/g, 'how is'], [/\b(you|we|they)'?re\b(?!\s+(?:mode))/g, '$1 are'], [/\b(i|you|we|they)'ve\b/g, '$1 have'], [/\b(i|you|we|he|she|it|they)'ll\b/g, '$1 will'], [/\b(i|you|we)'d\b/g, '$1 would'],
+  [/\bcan'?t\b/g, 'can not'], [/\bwon'?t\b/g, 'will not'], [/\bdon'?t\b/g, 'do not'], [/\b(is|are|was|were|does|did|have|has|would|should|could)n'?t\b/g, '$1 not'], [/\bcannot\b/g, 'can not'], [/\bwanna\b/g, 'want to'], [/\bgonna\b/g, 'going to'], [/\bgotta\b/g, 'got to'], [/\bgimme\b/g, 'give me'], [/\blemme\b/g, 'let me'], [/\bu\b/g, 'you'], [/\bur\b/g, 'your'], [/\br\b/g, 'are'],
+  [/\bwhether\b/g, 'weather'], [/\btonite\b/g, 'tonight'], [/\btmrw\b/g, 'tomorrow'], [/\bfullscreen\b/g, 'full screen'], [/\bwake up word\b/g, 'wake word'], [/\bcolour\b/g, 'color'], [/\bcenter\b/g, 'centre'], [/\brecenter\b/g, 'recentre'], [/\bmaximize\b/g, 'maximise'], [/\bminimize\b/g, 'minimise'], [/'s\b/g, 's'], [/'/g, '']];
+const LEAD = /^(?:(?:hey|ok|okay|hi|hello|please|yo|well(?! done)|so|um|uh|er|alright|right|now|and|then|also|just|quickly|kindly|actually|maybe|go on|would you mind|do you mind|can you|could you|would you|will you|can we|could we|can i|could i|may i|i want you to|i would like you to|i need you to|i would like to|i want to|i need to|i would love to|i would like|you should|you can|do me a favor and|do me a favour and|go ahead and|try to|help me|let us|lets|let me|that is enough|that is it|i think you should|i think|it would be nice to|i am ready to|time to)\s+)+(?=\S)/;
+const TAIL = /(?:\s+(?:please|for me|now|right now|thanks|thank you|quickly|again|will you|would you|can you|buddy|mate|my friend|dear|sir|if you can|if you do not mind|real quick|at once|immediately))+$/;
+const expand = s => { let q = bare(s); for (const [a, b] of EXPAND) q = q.replace(a, b); return q.replace(/\s+/g, ' ').trim(); };
+function plain(raw) { let q = expand(raw), n = bare(ai.name); q = q.replace(new RegExp(`^(?:hey |ok |okay |hi |hello )?${n.replace(/[^\p{L}\p{N} ]/gu, '')} (?=\\S)`, 'u'), '').replace(new RegExp(` ${n.replace(/[^\p{L}\p{N} ]/gu, '')}$`, 'u'), ''); return q.replace(LEAD, '').replace(TAIL, '').trim(); }
+const FILL = new Set('the a an my your our this that these those it its to for of in on at up me us with and some one same current panel panels card cards box boxes window windows screen tab section widget page please now just setting settings option options button mode here there back too also'.split(' '));
+const onlyFill = s => s.split(' ').every(w => !w || FILL.has(w));
+
+const VERBS = { open:'open up|open|opening|show me|show|showing me|showing|display|bring up|bring me|bring|pull up|launch|view|see|have a look at|take a look at|go to|go into|take me to|get into|expand|enlarge|make bigger|zoom in on|zoom into|maximise|look at|give me|present|reveal|pop up|pop open|get me|switch to|change to|check|want to see|want|focus on|load|put up|start|access|visit|go through|run through|walk me through|take me through|enter|go|make it|change|edit|adjust|customise|customize|configure|go back to|back to|return to|get',
+  close:'close down|close|closing|hide|dismiss|shut|exit|minimise|collapse|shrink|make smaller|put away|get rid of|remove|leave|quit|take away|clear|get out of|go back from|stop showing|do not show', on:'turn on|switch on|enable|activate|put on|allow|begin|use|start listening for|start listening to|listen for', off:'turn off|switch off|disable|deactivate|stop|shut off|end|do not use|kill' };
+const TARGETS = {
+  allPanels:'all the panels|all panels|all of the panels|every panel|each panel|each and every panel|all the boxes|all boxes|all the cards|all cards|all four|everything|all of them|them all|panels one by one|all the windows|the panels|panels',
+  allSettings:'all the settings|all settings|all of the settings|every setting|each setting|each and every setting|settings one by one|all the options|all options|every option|settings each one|all the settings each one',
+  history:'conversation|conversations|chat history|conversation history|chat log|history|transcript|what we said|our chat',
+  setName:'name setting|assistant name|your name setting|your name|name', setYou:'what you call me|my name setting|my name', setVoice:'voice settings|voice setting|voice options|your voice|voices|voice', setSpeed:'speaking speed|speech speed|talking speed|voice speed|speed setting|speed', setAccent:'accent settings|accent setting|my accent|accent',
+  setKey:'ai key|api key|a i key|key setting|key', setModel:'ai model|a i model|model setting|model|ai brain|brain', setWeb:'web search|internet search|web access|internet access|search the web', setGreet:'greetings|greeting|welcome message',
+  settings:'assistant settings|assistant window|assistant options|ai settings|a i settings|settings window|settings page|settings menu|settings|options|preferences|setup|configuration|assistant',
+  skyMenu:'weather menu|weather settings|weather setting|weather options|weather list|weather types|weather backgrounds|weather background|background menu|background settings|background setting|background options|sky menu|sky settings|backgrounds|background',
+  timeMenu:'time menu|time settings|time setting|time options|time of day menu|time of day|time of day settings|sky time',
+  controls:'control bar|control buttons|controls|control|buttons|toolbar|tool bar|menu bar|main menu|menu', camera:'camera view|camera settings|camera setting|camera feed|webcam|camera|video|my surroundings', split:'headset split|headset view|headset mode|headset|split view|split screen|split mode|split|vr mode|vr view|v r mode|vr|virtual reality',
+  full:'full screen|full view|whole screen', look:'look around mode|look around|look mode|free look|looking around', follow:'follow head mode|follow my head|follow head|follow me|follow mode|head follow|following mode', listen:'wake word|hands free mode|hands free|always listening|always listen|listening mode|listening|microphone|mic', sound:'sound effects|sounds|sound|click sounds|clicks|clicking|beeps',
+  live:'live weather|real weather|actual weather|normal weather|current weather background|live background|live sky|real sky|normal sky|real background|normal background',
+  weather:'weather panel|weather report|weather card|weather box|weather forecast|weather details|weather|forecast|temperature|climate', time:'time panel|time card|clock|time|calendar|date|the hour', device:'device panel|device|battery panel|battery|system info|system stats|system statistics|system status|system|computer|laptop|performance|frame rate|fps|stats|statistics|network|machine', head:'head panel|head tracking|face tracking|head|my face|face|tracking|scan' };
+const lex = o => Object.entries(o).flatMap(([id, s]) => s.split('|').map(p => [p, id])).sort((a, b) => b[0].length - a[0].length);
+const VERB_LEX = lex(VERBS), TARGET_LEX = lex(TARGETS);
+const pluck = (q, L, start, ok) => { for (const [p, id] of L) { if (ok) { const c = (' ' + q + ' ').includes(' ' + p + ' ') && (' ' + q + ' ').replace(' ' + p + ' ', ' ').trim(); if (c !== false && onlyFill(c)) return { id, rest:'' }; continue; } const i = (' ' + q + ' ').indexOf(' ' + p + ' '); if (i === 0 || (i > 0 && !start)) return { id, rest:(' ' + q + ' ').replace(' ' + p + ' ', ' ').replace(/\s+/g, ' ').trim() }; } return null; };
+const rnd = (() => { const last = new Map(); return (key, list) => { let i = Math.floor(Math.random() * list.length); if (list.length > 1 && last.get(key) === i) i = (i + 1) % list.length; last.set(key, i); return list[i]; }; })();
+const expectNext = (type, more = {}) => { ai.expect = { type, at:now0(), ...more }; };
+
+/* Opening each setting on its own */
+const FIELD_UI = { setName:['aiName', 'Here is my name. Type a new one and press Save, or just tell me: your name is, and then the name.'], setYou:['aiYou', 'Here is what I call you.'], setVoice:['aiVoice', 'Here are the voices. Press Hear the voice to try one.'], setSpeed:['aiRate', 'Here is my speaking speed. You can also say, speak faster or speak slower.'], setAccent:['aiAccent', 'Pick the accent closest to yours, so I hear you better.'], setKey:['aiKey', 'Paste your A I key here. Never read it out loud.'], setModel:['aiModel', 'Here you choose how clever the A I is. Haiku is quickest and cheapest.'], setWeb:['aiWeb', 'This lets the A I search the web. It costs extra.'], setGreet:['aiGreet', 'This turns my greeting on or off.'], history:['aiLog', 'Here is our conversation so far.'] };
+const lit = el => { document.querySelectorAll('.lit').forEach(x => x.classList.remove('lit')); if (!el) return; const b = el.closest('label') || el; b.classList.add('lit'); b.scrollIntoView({ block:'center', behavior:calm ? 'auto' : 'smooth' }); setTimeout(() => b.classList.remove('lit'), 6000); };
+function showSetting(id) { if (!$('ai').open) openAI(); const f = FIELD_UI[id]; if (!f) return 'Here are the settings.'; if (id === 'history' && !ai.log.length) return 'We have not talked yet.'; lit($(f[0])); if (!phone && id !== 'history') $(f[0]).focus({ preventScroll:true }); return f[1]; }
+const showBar = el => { if ($('ai').open) $('ai').close(); wake(); if (el) { lit(el); el.focus({ preventScroll:true }); } };
+function toggle(id, on) {
+  const cam = !!vid.srcObject;
+  switch (id) {
+    case 'camera': return !cam ? 'The camera is not running. Reload the page and choose Start with camera.' : S.see === on ? `The camera view is already ${on ? 'on' : 'off'}.` : (act.see(), on ? 'Camera view on.' : 'Camera view off.');
+    case 'split': if (S.split !== on) act.split(); return on ? 'Headset view on. Place your phone in the headset.' : 'Headset view off.';
+    case 'look': case 'follow': { const m = (id === 'look') === on ? 'look' : 'follow'; S.mode = m; syncBar(); return m === 'look' ? 'You can look around now.' : 'The screen will follow your head.'; }
+    case 'listen': if (!SR) return 'This browser cannot listen for my name. Chrome or Edge can.'; ai.wake = on; keepAI(); return on ? `Hands free is on. Just say ${ai.name}.` : 'Hands free is off. Press A when you need me.';
+    case 'sound': CFG.sound = on; return on ? 'Click sounds on.' : 'Click sounds off.';
+    case 'setGreet': ai.greet = on; keepAI(); return on ? 'I will greet you when the portal starts.' : 'No more greetings at the start.';
+    case 'setWeb': if (!ai.key) return 'Web search needs an A I key first.'; ai.web = on; keepAI(); return on ? 'Web search is on. Each search costs a little extra.' : 'Web search is off.';
+    case 'full': if (!!document.fullscreenElement === on) return on ? 'You are already in full screen.' : 'You are not in full screen.'; if (!on) { document.exitFullscreen?.(); return 'Leaving full screen.'; }
+      if (!document.fullscreenEnabled) return 'This browser does not allow full screen.'; if (navigator.userActivation && !navigator.userActivation.isActive) { showBar($('bFull')); return 'Browsers only allow full screen from a key or a click. Press F.'; } document.documentElement.requestFullscreen().catch(() => {}); return 'Going full screen.';
   }
-  if (m = q.match(/^(?:when is|what time is)(?: the)? (sunset|sunrise)(?: today)?$/)) { const L = (m[1] === 'sunset' ? wx.set : wx.rise)?.find(t => new Date(t * 1000).toDateString() === d.toDateString()); return L ? `${m[1][0].toUpperCase() + m[1].slice(1)} ${L * 1000 < Date.now() ? 'was' : 'is'} at ${clock(new Date(L * 1000))}.` : 'I do not have that yet.'; }
-  if (/^(?:go )?(?:(?:back to|show me|show|use|return to) )?(?:the )?(?:live|real|actual)(?: weather| background| sky)+$/.test(q)) { doAction('live_background'); return 'Back to the live sky.'; }
-  if (m = q.match(/^(?:show me|show|set|change|make|switch)(?: the| it)*(?: background| sky| weather)?(?: to| as| look like)? (.+)$/)) {
-    const words = m[1].replace(/\b(a|an|the|background|sky|weather|scene|at|in|with|time)\b/g, ' ').replace(/\s+/g, ' ').trim(), tm = words.match(/\b(day|daytime|night|sunset|sunrise)\b/), rest0 = words.replace(/\b(day|daytime|night|sunset|sunrise)\b/, '').trim();
-    const k = SKY_NAMES.find(n => n.toLowerCase().replace(' with', '') === rest0) || ALIAS[rest0];
-    if (k || (tm && !rest0)) { doAction('set_background', { weather:k, time:tm ? tm[1].replace('daytime', 'day') : undefined }); return `Showing ${k ? k.toLowerCase() : 'the sky'}${tm ? (/^day/.test(tm[1]) ? ' by ' : ' at ') + tm[1].replace('daytime', 'day') : ''}. Say live weather to go back.`; }
+}
+const keepAI = keepSaved;
+const BLURB = { weather:() => nowWeather() ? `It is ${nowWeather()}.` : 'The weather is still loading.', time:() => `It is ${clock(new Date())}.`, device:() => battery ? `Battery at ${Math.round(battery.level * 100)} percent, running at ${Math.round(S.fps)} frames per second.` : `Running at ${Math.round(S.fps)} frames per second.`, head:() => S.face ? 'This is your face, tracked live.' : 'This shows which way you are facing.' };
+const panelTour = () => ({ tour:[...['weather', 'time', 'device', 'head'].map(p => ({ go:() => doAction('open_panel', { panel:p }), say:(p === 'head' ? '' : p === 'time' ? '' : '') + BLURB[p]() })), { go:() => doAction('close_panel'), say:'That is all four panels.' }] });
+const settingsTour = () => ({ tour:[
+  ...[['setName', 'First, my name.'], ['setYou', 'What I call you.'], ['setKey', 'Your A I key, which unlocks real conversation.'], ['setModel', 'How clever the A I should be.'], ['setAccent', 'Your accent, so I hear you better.'], ['setVoice', 'My voice.'], ['setSpeed', 'How fast I speak.'], ['setWeb', 'Web search for the A I.'], ['setGreet', 'And my greeting at the start.']].map(([id, say]) => ({ go:() => { if (!$('ai').open) openAI(); lit($(FIELD_UI[id][0])); }, say })),
+  ...[['bWake', 'Now the buttons below. This one listens for my name.'], ['bMode', 'Follow your head, or look around.'], ['bSee', 'See your camera behind the display.'], ['bCentre', 'Recentre the view.'], ['bSplit', 'Split view for a phone headset.'], ['bFull', 'Full screen.'], ['sSky', 'Try any weather.'], ['sTime', 'And any time of day.']].map(([id, say]) => ({ go:() => showBar($(id)), say })),
+  { go:() => document.activeElement?.blur?.(), say:'Those are all the settings. You can ask for any of them by name.' }] });
+
+function openThing(id) {
+  if (id === 'allPanels') return panelTour(); if (id === 'allSettings') return settingsTour();
+  if (['weather', 'time', 'device', 'head'].includes(id)) { if ($('ai').open) $('ai').close(); const was = S.open?.name.toLowerCase() === id; doAction('open_panel', { panel:id }); return was ? `It is already open. ${BLURB[id]()}` : BLURB[id](); }
+  if (FIELD_UI[id] || id === 'settings') return showSetting(id);
+  if (id === 'skyMenu') { showBar($('sSky')); return 'Here is the weather menu. You can also just say, show me snow.'; }
+  if (id === 'timeMenu') { showBar($('sTime')); return 'Here is the time menu. You can also say, make it sunset.'; }
+  if (id === 'controls') { showBar(); $('bTalk').focus(); return 'Here are the controls.'; }
+  if (id === 'live') { doAction('live_background'); return 'Back to the live sky.'; }
+  return toggle(id, true);
+}
+function closeThing(id) {
+  const dlg = $('ai').open;
+  if (!id || id === 'allPanels') { if (dlg) $('ai').close(); const had = dlg || S.open; doAction('close_panel'); document.activeElement?.blur?.(); return had ? rnd('close', ['Closed.', 'Done.', 'All clear.']) : 'Nothing is open.'; }
+  if (['weather', 'time', 'device', 'head'].includes(id)) { if (S.open?.name.toLowerCase() === id) { doAction('close_panel'); return 'Closed.'; } return `The ${id} panel is not open.`; }
+  if (['setGreet', 'setWeb'].includes(id) && !dlg) return toggle(id, false);
+  if (FIELD_UI[id] || id === 'settings' || id === 'allSettings') { if (!dlg) return 'The settings are not open.'; $('ai').close(); return 'Settings closed.'; }
+  if (['skyMenu', 'timeMenu', 'controls'].includes(id)) { document.activeElement?.blur?.(); $('bar').classList.add('idle'); return 'Hidden.'; }
+  if (id === 'live') return null;
+  return toggle(id, false);
+}
+
+/* Small helpers for questions */
+const WORDNUM = { zero:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19, twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90, hundred:100 };
+const digits = s => s.replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -](one|two|three|four|five|six|seven|eight|nine)\b/g, (_, a, b) => WORDNUM[a] + WORDNUM[b]).replace(/\b(?:half an|half a)\b/g, '0.5').replace(/\b[a-z]+\b/g, w => w in WORDNUM ? WORDNUM[w] : w);
+function sum(raw) {
+  const root = /square root/i.test(raw);
+  let s = digits(raw.toLowerCase().replace(/,(?=\d{3})/g, '')).replace(/^.*?\b(?:what is|whats|what's|calculate|work out|how much is|solve|compute)\b/, '').replace(/[?!=]|\bequals?\b|\bplease\b|\.\s*$/g, ' ')
+    .replace(/(?:the )?square root of (\d+(?:\.\d+)?)/g, (_, n) => Math.sqrt(+n)).replace(/(\d+(?:\.\d+)?)\s*(?:%|percent|per cent) of/g, '$1/100*').replace(/\bsquared\b/g, '^2').replace(/\bcubed\b/g, '^3').replace(/\bto the power of\b/g, '^').replace(/\bplus\b|\badd(?:ed to)?\b|\band\b/g, '+').replace(/\bminus\b|\btake away\b|\bless\b/g, '-').replace(/\btimes\b|\bmultiplied by\b|×|(?<=\d)\s*x\s*(?=\d)/g, '*').replace(/\bdivided by\b|\bover\b|÷/g, '/').replace(/\s+/g, '');
+  if (!/^[-\d.+*/^()]+$/.test(s) || !(root || /\d[+*/^-]/.test(s))) return null;
+  let i = 0; const num = () => { if (s[i] === '(') { i++; const v = add(); if (s[i++] !== ')') throw 0; return v; } if (s[i] === '-') { i++; return -num(); } const m = s.slice(i).match(/^\d+(?:\.\d+)?/); if (!m) throw 0; i += m[0].length; return +m[0]; };
+  const pow = () => { const a = num(); if (s[i] === '^') { i++; return a ** pow(); } return a; }, mul = () => { let a = pow(); while (s[i] === '*' || s[i] === '/') a = s[i++] === '*' ? a * pow() : a / pow(); return a; }, add = () => { let a = mul(); while (s[i] === '+' || s[i] === '-') a = s[i++] === '+' ? a + mul() : a - mul(); return a; };
+  try { const v = add(); if (i < s.length) return null; return Number.isFinite(v) ? `That is ${(+v.toFixed(4)).toLocaleString('en-GB', { maximumFractionDigits:4 })}.` : 'You cannot divide by zero.'; } catch { return null; }
+}
+const UNITS = { km:['length', 1000, 'kilometres'], kilometre:'km', kilometer:'km', kilometres:'km', kilometers:'km', mile:['length', 1609.344, 'miles'], miles:'mile', metre:['length', 1, 'metres'], metres:'metre', meter:'metre', meters:'metre', m:'metre', cm:['length', .01, 'centimetres'], centimetres:'cm', centimeters:'cm', inch:['length', .0254, 'inches'], inches:'inch', foot:['length', .3048, 'feet'], feet:'foot', kg:['mass', 1, 'kilograms'], kilo:'kg', kilos:'kg', kilograms:'kg', kilogram:'kg', pound:['mass', .45359237, 'pounds'], pounds:'pound', lbs:'pound', grams:['mass', .001, 'grams'], gram:'grams', ounce:['mass', .0283495, 'ounces'], ounces:'ounce', litre:['vol', 1, 'litres'], litres:'litre', liters:'litre', liter:'litre', gallon:['vol', 3.785411784, 'US gallons'], gallons:'gallon', celsius:['temp', 0, 'degrees Celsius'], c:'celsius', fahrenheit:['temp', 1, 'degrees Fahrenheit'], f:'fahrenheit' };
+function convert(raw) {
+  const m = digits(raw.toLowerCase()).replace(/degrees? /g, '').match(/(-?\d+(?:\.\d+)?)\s*°?\s*([a-z]+) (?:to|in|into|as) (?:degrees )?([a-z]+)\s*\??$/); if (!m) return null;
+  const U = k => typeof UNITS[k] === 'string' ? UNITS[UNITS[k]] : UNITS[k], a = U(m[2]), b = U(m[3]); if (!a || !b || a[0] !== b[0]) return null;
+  const v = a[0] === 'temp' ? (a[1] === b[1] ? +m[1] : a[1] ? (+m[1] - 32) / 1.8 : +m[1] * 1.8 + 32) : +m[1] * a[1] / b[1]; return `${m[1]} ${a[2]} is ${+v.toFixed(2)} ${b[2]}.`;
+}
+const DAYS = { christmas:[12, 25], 'christmas day':[12, 25], 'christmas eve':[12, 24], 'new year':[1, 1], 'new years':[1, 1], 'new years day':[1, 1], 'new years eve':[12, 31], midnight:null, 'valentines day':[2, 14], valentines:[2, 14], halloween:[10, 31], weekend:null, 'the weekend':null };
+function until(name) {
+  const n = new Date(), k = name.replace(/^the /, ''); let d;
+  if (k === 'midnight') d = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1); else if (k === 'weekend') { const w = n.getDay(); if (w === 0 || w === 6) return 'It is the weekend already. Enjoy it.'; d = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 6 - w); }
+  else if (DAYS[k]) { d = new Date(n.getFullYear(), DAYS[k][0] - 1, DAYS[k][1]); if (d.toDateString() === n.toDateString()) return `That is today.`; if (d < n) d.setFullYear(d.getFullYear() + 1); } else return null;
+  const h = (d - n) / 36e5, label = k === 'weekend' ? 'the weekend' : name.replace(/\b[a-z]/g, c => c.toUpperCase()); return h < 24 ? `${span(Math.round(h * 60) * 60)} until ${label}.` : `${Math.ceil(h / 24)} days until ${label}.`;
+}
+const wet = c => /rain|drizzle|shower|thunder|snow|hail/i.test(c);
+async function forecastHere() { const a = dayInfo(0), b = dayInfo(1), F = x => ({ condition:x.name, high_c:x.high, low_c:x.low, rain_chance_percent:x.rain }); if (a && b) return { today:F(a), tomorrow:F(b) }; try { return wx.lat != null ? await forecast(wx.lat, wx.lon, wx.place) : null; } catch { return null; } }
+async function dayBrief() {
+  const f = dayInfo(0), h = new Date().getHours(); let s = daySummary();
+  if (wx.now && wet(liveSky().name) && !/umbrella/.test(s)) s += ' Take an umbrella if you go out.'; else if (h < 18 && wx.now?.apparent_temperature >= 33) s += ' It is hot out, so drink plenty of water.';
+  expectNext('mood'); return s + ' How is your day going?';
+}
+const WXWORDS = new Set('what is was how the weather whats like it outside out today tomorrow now right tonight here there currently current this morning afternoon evening day going to will be do i need an a umbrella raincoat jacket coat should take bring wear rain raining rainy hot cold warm cool chilly humid humidity temperature degrees wind windy sunny sun cloudy clouds storm stormy snow snowing foggy forecast tell me about give any chance of percent feel feels looking look much many get does are we having expected expect later after for weather nice good bad'.split(' '));
+const WXKEY = /\b(weather|rain|raining|rainy|umbrella|raincoat|jacket|coat|hot|cold|warm|cool|chilly|humid|humidity|temperature|degrees|wind|windy|sunny|cloudy|stormy|storm|snowing|snow|foggy|forecast|outside)\b/;
+async function weatherQuestion(q) {
+  q = q.replace(/^(?:do you think|do you know if|do you know|do you reckon|tell me if|i wonder if|is there|are we getting|are we going to get)(?: that)? (?=\S)/, '');
+  let place = '', s = q; const m = q.match(/^(.*\b(?:weather|forecast|temperature|raining|rain|hot|cold|warm|sunny|snowing|windy|humid|humidity|like|it|umbrella)\b.*?) (?:in|for|at|over) (?!the (?:morning|evening|afternoon)\b|(?:today|tomorrow|tonight)\b|here$)(.+?)$/) || (/^(?:.*\b)?(?:weather|forecast)\b/.test(q) && q.match(/^((?:what is |how is |tell me |the )*)(.+?) (?:weather|forecast)$/) ? null : null);
+  let when = /\b(tomorrow)\b/.test(q) ? 'tomorrow' : 'today';
+  if (m) { s = m[1]; place = m[2].replace(/\b(today|tomorrow|tonight|right now|now|like)\b/g, '').replace(/\s+/g, ' ').trim(); }
+  if (!WXKEY.test(s) || !s.split(' ').every(w => WXWORDS.has(w))) return null;
+  let f = null; if (place) { f = await placeWeather(place); if (!f) return `I could not find ${place}.`; } else if (when === 'tomorrow' || /\b(rain|raining|rainy|umbrella|raincoat|chance|forecast|later|tonight)\b/.test(q)) f = await forecastHere();
+  const where = place ? ` in ${f.place}` : '', n = place ? f.now : wx.now && { temperature_c:Math.round(wx.now.temperature_2m), feels_like_c:Math.round(wx.now.apparent_temperature ?? wx.now.temperature_2m), condition:liveSky().name, humidity_percent:wx.now.relative_humidity_2m, wind_kmh:Math.round(wx.now.wind_speed_10m) };
+  if (!n && !f) return 'The weather has not loaded yet.';
+  if (when === 'tomorrow') { if (!f) return 'I could not load the forecast.'; const t = f.tomorrow; if (/umbrella|raincoat|rain/.test(s)) return `${t.rain_chance_percent >= 50 ? 'Probably, yes.' : 'Probably not.'} There is a ${t.rain_chance_percent} percent chance of rain tomorrow${where}.`; return `Tomorrow${where}: ${t.condition.toLowerCase()}, between ${t.low_c} and ${t.high_c} degrees, with a ${t.rain_chance_percent} percent chance of rain.`; }
+  if (/\b(raining|rain|rainy|umbrella|raincoat)\b/.test(s)) { const r = wet(n.condition), c = f?.today.rain_chance_percent; return r ? `Yes, there is ${phrase(n.condition).replace(/^with /, '')}${where} right now.${/umbrella|coat/.test(s) ? ' Take an umbrella.' : ''}` : c >= 50 ? `Not right now, but there is a ${c} percent chance today${where}, so take an umbrella.` : `No rain right now${where}${c != null ? `, and only a ${c} percent chance today` : ''}.`; }
+  if (/\b(wind|windy)\b/.test(s)) return `The wind${where} is ${n.wind_kmh} kilometres per hour${n.wind_kmh >= 38 ? ', so quite strong' : n.wind_kmh < 12 ? ', very light' : ''}.`;
+  if (/\bhumid/.test(s)) return `Humidity${where} is ${n.humidity_percent} percent.`;
+  if (/\b(jacket|coat)\b/.test(s)) return n.feels_like_c < 18 ? `Yes, it feels like ${n.feels_like_c} degrees${where}.` : `No need, it feels like ${n.feels_like_c} degrees${where}.`;
+  if (/\bforecast\b/.test(s) && f) return `Today${where}: ${f.today.condition.toLowerCase()}, between ${f.today.low_c} and ${f.today.high_c}. Tomorrow: ${f.tomorrow.condition.toLowerCase()}, up to ${f.tomorrow.high_c}.`;
+  return `It is ${n.temperature_c} degrees ${phrase(n.condition)}${where || (wx.place ? ' in ' + wx.place.replace(' (approximate)', '') : '')}. It feels like ${n.feels_like_c}, with wind at ${n.wind_kmh} kilometres per hour.`;
+}
+const within = (q, words) => q.split(' ').every(w => words.has(w));
+const TIMEW = new Set('got what is the time now it tell me do you have know clock current right say got hour local exact exactly please at this moment'.split(' ')), DATEW = new Set('what is the date day today todays it tell me which month year of week current we are in on do you know'.split(' '));
+const QUESTION = /^(what|who|when|where|why|how|is|are|do|does|did|will|would|should|which|was|am)\b/;
+
+async function command(raw) {
+  const q = plain(raw), whole = expand(raw); if (!q) return null; let m, r;
+  const ex = ai.expect && now0() - ai.expect.at < 40 ? ai.expect : null; ai.expect = null;
+  // answers to something it just asked
+  if (ex) {
+    if (/^(yes|yeah|yep|yup|sure|of course|go on|go ahead|ok|okay|please|please do|definitely|why not|another|another one|one more|more|yes please)$/.test(whole) && ex.yes) return ex.yes();
+    if (/^(no|nope|nah|no thanks|no thank you|not now|not really|that is enough|enough|i am good|i am fine)$/.test(whole) && ex.yes) return rnd('no', ['No problem.', 'As you wish.', 'Alright.']);
+    if (ex.type === 'open') { const t = pluck(q, TARGET_LEX, false, true); if (t) return openThing(t.id); }
+    if (ex.type === 'mood') { const a = moodReply(whole); if (a) return a; }
   }
-  if (m = q.match(/^(?:set|start)(?: a| an| the)?(?: timer)?(?: for)? ?(\d+(?:\.\d+)?|[a-z]+(?: five)?) ?(second|minute|hour)s?(?: timer)?$/)) { const n = +m[1] || NUM[m[1]]; if (n) { const s = n * { second:1, minute:60, hour:3600 }[m[2]]; return setTimer(s) ? `Timer set for ${span(s)}.` : 'I can set timers up to 24 hours.'; } }
-  if (/^(cancel|clear|stop)( the| my| all)*( timers?)$/.test(q)) { const n = ai.timers.length; ai.timers = []; return n ? 'Timer cancelled.' : 'There is no timer running.'; }
-  if (/^(how long is left|how much time is left|check( the| my)? timer)( on( the| my)? timer)?$/.test(q)) return ai.timers.length ? `${span((ai.timers[0].end - Date.now()) / 1000)} left.` : 'There is no timer running.';
-  if (/^(recent(re|er)|cent(re|er)|reset)( the)?( view| screen| me)?$/.test(q)) { doAction('recentre'); return 'Recentred.'; }
-  if (m = q.match(/^(?:turn |switch )?(?:(on|off) )?(?:the )?camera(?: view)?(?: (on|off))?$/)) { const r = doAction((m[1] || m[2]) === 'off' ? 'camera_off' : 'camera_on'); return r + '.'; }
-  if (/^(look around|look around mode)$/.test(q)) { doAction('look_mode'); return 'You can look around now.'; }
-  if (/^(follow me|follow my head|follow mode)$/.test(q)) { doAction('follow_mode'); return 'The screen will follow your head.'; }
-  if (m = q.match(/^(?:change|set|switch|move)(?: my| the)? (?:location|city|place) to (.+)$/)) { const p = await moveTo(m[1]); return p ? `Now showing ${p}.${wx.now ? ` It is ${Math.round(wx.now.temperature_2m)} degrees ${phrase(liveSky().name)}.` : ''}` : `I could not find ${m[1]}.`; }
-  if (/^(use|go back to|back to) my( own| real)? location$/.test(q)) { goHome(); return 'Using your own location.'; }
-  if (/^(battery|what is my battery|how much battery( do i have| is left)?|battery level)$/.test(q)) return battery ? `Your battery is at ${Math.round(battery.level * 100)} percent${battery.charging ? ' and charging' : ''}.` : 'This browser does not share the battery level.';
-  if (/^(repeat|repeat that|say that again|what did you say|pardon)$/.test(q)) return ai.lastSaid || 'I have not said anything yet.';
-  if (/^(help|what can you do|what can i say)$/.test(q)) return `I can open and close panels, tell you the time and the weather anywhere, change the sky, set timers and change your location.${ai.key ? ' You can also ask me about almost anything.' : ' Add an A I key in the Assistant window and you can ask me about almost anything.'}`;
-  if (!ai.key) {
-    if (/^(hello|hi|hey|good (morning|afternoon|evening))( there)?$/.test(q)) return `Hello${you}. What can I do for you?`;
-    if (/^(thanks|thank you|cheers)( very much| so much)?$/.test(q)) return `You are welcome${you}.`;
-    if (/^(who are you|what are you|what is your name)$/.test(q)) return `I am ${ai.name}, the assistant built into this visor.`;
-    if (/^how are you( today)?$/.test(q)) return 'Running smoothly, thank you.';
+  if (/^(stop|stop it|stop talking|quiet|be quiet|shut up|cancel|never ?mind|silence|enough|that is all|that is enough|forget it|hush|pause|nothing)$/.test(q)) return '';
+  if (/^what is (?:today|the day|the day today)$/.test(q)) return `Today is ${new Date().toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long', year:'numeric' })}.`;
+  // how is the day
+  if (/^(?:so |tell me )*(?:how is|what is|tell me about|how does|what does)(?: the| my| our| this)? (?:day|today|morning|afternoon|evening|schedule)(?: (?:today|look|looks|looking|like|going|going to be|so far|been|shaping up|for me|out there|look like))*$/.test(q) || /^(?:give me |start |read |tell me )?(?:the |my |a |todays )?(?:good )?(?:daily |morning |evening |day )?(?:briefing|brief|summary|rundown|update|report)(?: of (?:the|my) day| for today| me)?$/.test(q) || /^(brief me|what do i need to know(?: today)?|what is happening today|what is going on today|what is new today|anything i should know(?: today)?|how is it looking today|how is everything today)$/.test(q)) return dayBrief();
+  if (/^(?:so |tell me )*(?:how|what) (?:is|does|will)(?: my| the)? (?:day )?tomorrow(?: day)?(?: be| look| looks| looking| like| going to be| going)*$/.test(q) || /^(?:what|how) (?:will|does) tomorrow (?:be|look)(?: like)?$/.test(q)) return daySummary(true);
+  // time, date, countdowns
+  if (/\b(time|clock|hour)\b/.test(q)) {
+    if (within(q, TIMEW) && (QUESTION.test(q) || /^(time|tell me|got the time|current time|the time|say|do you)/.test(q))) return `It is ${clock(new Date())}.`;
+    if (m = q.match(/^(?:what is |what |tell me |do you know )*(?:the )?(?:current |local )?time(?: is it| now| right now)* in (.+?)(?: now| right now)?$/)) { const p = await findPlace(m[1]); if (!p) return `I could not find ${m[1]}.`; const z = { timeZone:p.timezone }, d = new Date(); return `It is ${d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit', ...z })} on ${d.toLocaleDateString('en-GB', { weekday:'long', ...z })} in ${[p.name, p.country].filter(Boolean).join(', ')}.`; }
   }
+  if (/\b(date|day|month|year)\b/.test(q) && !/\bhow\b/.test(q) && within(q, DATEW)) { const d = new Date(); return /\byear\b/.test(q) ? `It is ${d.getFullYear()}.` : /\bmonth\b/.test(q) ? `It is ${d.toLocaleDateString('en-GB', { month:'long' })}.` : `Today is ${d.toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long', year:'numeric' })}.`; }
+  if (/^(?:what is |what |what is the )?(?:date |day )*(?:is )?(?:it )?tomorrow(?:s date)?$/.test(q)) return `Tomorrow is ${new Date(Date.now() + 864e5).toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long' })}.`;
+  if ((m = q.match(/(?:how (?:many days|long|much time|many hours|many sleeps)|days|time left|countdown)(?: is it| is left| are left| left| is there)? (?:until|till|til|to|before) (.+)$/)) && (r = until(m[1]))) return r;
+  if ((m = q.match(/^when is (.+?)(?: this year)?$/)) && DAYS[m[1]]) return until(m[1]);
+  if (m = q.match(/^(?:when is|what time is|when does|what time does|tell me)(?: the)?(?: sun)? ?(sunset|sunrise|set|rise|dawn|dusk)(?: today| time)?$/)) { const eve = /set|dusk/.test(m[1]), L = (eve ? wx.set : wx.rise)?.find(t => new Date(t * 1000).toDateString() === new Date().toDateString()); return L ? `${eve ? 'Sunset' : 'Sunrise'} ${L * 1000 < Date.now() ? 'was' : 'is'} at ${clock(new Date(L * 1000))}.` : 'I do not have that yet.'; }
+  // timers and reminders
+  const tq = digits(q); let t;
+  const secs = s => { let T = 0, ok = false; for (const x of s.matchAll(/(\d+(?:\.\d+)?|an?) ?(hour|hr|minute|min|second|sec)s?(?: and a half)?/g)) { const u = { h:3600, m:60, s:1 }[x[2][0]]; T += (/^a/.test(x[1]) ? 1 : +x[1]) * u + (/and a half/.test(x[0]) ? u / 2 : 0); ok = true; } return ok ? T : 0; };
+  if ((m = tq.match(/^(?:remind me|give me a reminder|set a reminder)(?: to| about| for)? (.+?) (?:in|after) (.+)$/)) && (t = secs(m[2]))) return setTimer(t, m[1], true) ? `I will remind you to ${m[1]} in ${span(t)}.` : 'I can only do that up to 24 hours ahead.';
+  if ((m = tq.match(/^(?:remind me|give me a reminder|set a reminder) in (.+?) (?:to|about) (.+)$/)) && (t = secs(m[1]))) return setTimer(t, m[2], true) ? `I will remind you to ${m[2]} in ${span(t)}.` : 'I can only do that up to 24 hours ahead.';
+  if (/\b(timer|countdown|alarm|count down|wake me)\b/.test(q)) {
+    if (/\b(cancel|clear|stop|delete|remove|end)\b/.test(q)) { const n = ai.timers.length; ai.timers = []; return n ? 'Timer cancelled.' : 'There is no timer running.'; }
+    if (/\b(left|remaining|check|status|how)\b/.test(q)) return ai.timers.length ? `${span((ai.timers[0].end - Date.now()) / 1000)} left.` : 'There is no timer running.';
+    if (t = secs(tq)) return setTimer(t) ? `Timer set for ${span(t)}.` : 'I can set timers up to 24 hours.';
+    if (/^(set|start|make|create)/.test(q)) return 'For how long? Say, for example, set a timer for ten minutes.';
+  }
+  if (/^how (?:long|much time) (?:is )?(?:left|remaining)$/.test(q)) return ai.timers.length ? `${span((ai.timers[0].end - Date.now()) / 1000)} left.` : 'There is no timer running.';
+  // sums, units, chance
+  if (/\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twenty|hundred|square)\b/i.test(raw)) { r = convert(raw) || sum(raw); if (r) return r; }
+  if (/^(flip|toss)(?: a| the)? coin$|^heads or tails$/.test(q)) return rnd('coin' + Math.random(), ['Heads.', 'Tails.']);
+  if (/^(roll|throw)(?: a| the)? (dice|die)$/.test(q)) return `You rolled a ${1 + Math.floor(Math.random() * 6)}.`;
+  if (m = digits(q).match(/^(?:pick|choose|give me|say)(?: a)?(?: random)? number(?: between| from)? (\d+) (?:and|to) (\d+)$/)) { const [a, b] = [+m[1], +m[2]].sort((x, y) => x - y); return `${a + Math.floor(Math.random() * (b - a + 1))}.`; }
+  // personal settings by voice
+  if (m = q.match(/^(?:change your name to|your name is|your new name is|rename yourself(?: to)?|i will call you|call yourself|i am going to call you|be called) (.{2,24})$/)) { if (/^(what|not|nice|good|cool)\b/.test(m[1])) return null; ai.name = m[1].replace(/\b\p{L}/gu, c => c.toUpperCase()); keepAI(); return `Very well. I am ${ai.name} now.`; }
+  if ((m = whole.match(/\b(?:my name is|call me|you can call me|i am called|people call me) ([\p{L}\p{N} ]{2,24})$/u)) && !/\b(back|later|when|if|a|an|tomorrow|what)\b/.test(m[1])) { ai.you = m[1].replace(/\b\p{L}/gu, c => c.toUpperCase()); keepAI(); return `A pleasure, ${ai.you}.`; }
+  if (/^(what is my name|who am i|do you know my name|do you know who i am|say my name)$/.test(q)) return ai.you ? `You are ${ai.you}.` : 'You have not told me yet. Say, my name is, and then your name.';
+  if (/^forget my name$/.test(q)) { ai.you = ''; keepAI(); return 'Forgotten.'; }
+  if (/^(?:speak|talk|go|say it|read)?(?: a)?(?: bit| little)?(?: more)? ?(faster|quicker|quickly|slower|slowly|slow down|speed up|normal speed|at normal speed)$/.test(q) || /^you (?:are|speak|talk)(?: speaking| talking)? too (fast|slow|quickly|slowly)$/.test(q)) { const fast = /faster|quick|speed up|too slow/.test(q) && !/too (fast|quick)/.test(q); ai.rate = /normal/.test(q) ? 1.02 : clamp(ai.rate + (fast ? .14 : -.14), .8, 1.4); keepAI(); return /normal/.test(q) ? 'Back to normal speed.' : fast ? 'Speaking faster.' : 'Speaking more slowly.'; }
+  if (/^(?:speak |talk |be |turn |make it |a bit |a little |volume )*(?:it |the volume |volume |sound |your voice )*(louder|up|quieter|softer|down|lower|higher|quietly|too quiet|too loud)$/.test(q) && /volume|loud|quiet|soft|voice|turn it/.test(q) || /^you are too (quiet|loud)$/.test(q)) { const up = /louder|\bup\b|higher|too quiet/.test(q); ai.volume = clamp((ai.volume || .1) + (up ? .25 : -.25), .15, 1); keepAI(); return up ? (ai.volume >= 1 ? 'This is my loudest. Your device volume may help too.' : 'Louder now.') : 'Quieter now.'; }
+  if (/^(mute|mute yourself|go silent|silent mode|stop speaking|text only|do not speak)$/.test(q)) { ai.volume = 0; keepAI(); return 'Muted. I will answer with subtitles only.'; }
+  if (/^(unmute|unmute yourself|speak again|you can speak|you can talk|voice on|use your voice)$/.test(q)) { ai.volume = 1; keepAI(); return 'I am back.'; }
+  if (m = q.match(/^(?:change|switch|use|give me|try|set|speak (?:in|with)|talk (?:in|with)|i want|have)(?: to| into)?(?: your| a| an| the)?(?: voice)?(?: to)?(?: a| an)? ?(different|another|new|other|next|female|woman|woman's|womans|girl|lady|male|man|mans|british|english|american|indian|australian)?(?: accent| voice)*$/) && /voice|accent/.test(q)) return changeVoice(m[1] || 'another');
+  if (m = q.match(/^(?:my accent is|i have an?|i speak|understand my) (british|american|indian|australian|sri lankan)(?: accent| english)*$/)) { ai.accent = { british:'en-GB', american:'en-US', indian:'en-IN', australian:'en-AU', 'sri lankan':'en-IN' }[m[1]]; keepAI(); return 'Thank you. I will listen for that accent.'; }
+  if (m = q.match(/^(?:use|switch to|change to|set)(?: the)?(?: model| ai| brain)*(?: to)?(?: the)? (haiku|sonnet|opus|smartest|smarter|cheapest|quickest|fastest)(?: model| ai| brain| one)*$/)) { ai.model = /haiku|cheap|quick|fast/.test(m[1]) ? 'claude-haiku-5-5' : /smartest|opus/.test(m[1]) ? 'claude-opus-5-6' : 'claude-sonnet-5-6'; keepAI(); return `Using ${ai.model.split('-')[1].replace(/^./, c => c.toUpperCase())}.${ai.key ? '' : ' It needs an A I key to work.'}`; }
+  // location
+  if (/^(?:use|go back to|back to|show|reset|return to) (?:my )?(?:own |real |current |actual )?location$/.test(q)) { goHome(); return 'Using your own location.'; }
+  if (m = q.match(/^(?:change|set|switch|move|update)(?: my| the)?(?: weather)? (?:location|city|place|town) to (.+)$/)) { const p = await moveTo(m[1]); return p ? `Now showing ${p}.${wx.now ? ` It is ${Math.round(wx.now.temperature_2m)} degrees ${phrase(liveSky().name)}.` : ''}` : `I could not find ${m[1]}.`; }
+  if (/^(where am i|what is my location|which city (?:am i|are we) in|where are we)$/.test(q)) return wx.place ? `You are in ${wx.place.replace(' (approximate)', ', roughly')}.` : 'I do not know yet.';
+  if (/^(?:what is |how is |how much |check |tell me )*(?:the |my )?(?:battery|charge|power)(?: do i have| level| left| is left| have i got| percentage| status| remaining| like| doing)*$/.test(q) && !/^battery$/.test(q)) return battery ? `Your battery is at ${Math.round(battery.level * 100)} percent${battery.charging ? ' and charging' : ''}.` : 'This browser does not share the battery level.';
+  if (/^(repeat|repeat that|say that|say it|what did you say|pardon|pardon me|sorry what|come again|i did not hear(?: you| that)?|i did not catch that|one more time)$/.test(q) || /^(?:say (?:that|it) again|repeat that again)$/.test(whole)) return ai.lastSaid || 'I have not said anything yet.';
+  if (/^(help|i need help|what can you do|what can i say|what do you do|what are your (?:features|skills|commands)|list (?:the |your )?commands|how do you work|how do i use (?:you|this)|what are my options|commands)$/.test(q)) return `You can say things like: open the weather, show all panels, open the voice settings, how is the day, will it rain tomorrow, set a timer, show me snow, or just chat with me.${ai.key ? '' : ' For open questions, add an A I key in the settings.'}`;
+  if (/^(recentre|centre|reset|calibrate|recalibrate|re centre|straighten|fix)(?: the| my| it)*(?: view| screen| me| display| head| position| it)*$/.test(q)) { doAction('recentre'); return 'Recentred. Look straight ahead.'; }
+  if (/^(refresh|update|reload)(?: the| my)?(?: weather| forecast| data)*$/.test(q)) { loadWeather(); return 'Refreshing the weather.'; }
+  if (/^(next|next panel|next one|another panel|the next one|previous|previous panel|go back one)$/.test(q)) { const P = ['Device', 'Time', 'Head', 'Weather'], i = P.indexOf(S.open?.name), n = P[(i + (/previous|back/.test(q) ? -1 : 1) + 4 + (i < 0 && /previous|back/.test(q) ? 1 : 0)) % 4]; return openThing(n.toLowerCase()); }
+  // weather, asked as a question
+  if (QUESTION.test(q) || /^(i wonder|weather|temperature|forecast|tell me|any chance|chance|rain|todays|tomorrows)\b/.test(q)) { r = await weatherQuestion(q); if (r) return r; }
+  if (/^(settings|options|preferences)$/.test(q)) return openThing('settings');
+  // changing the sky
+  if (!QUESTION.test(q) && (m = q.match(/^(?:show me|show|see|view|display|set|change|make|switch|turn|let|give me|i want|want|put|bring|create|pretend|try|start|have)(?: the| it| that| there| be| is)*(?: background| sky| weather| scene| outside)?(?: to be| to| as| look like| into| on| in| with| is)?(?: it| be| a| an| some| the)* (.+)$/) || q.match(/^(let it snow|make it rain)$/))) {
+    const words = (m[1] === 'let it snow' ? 'snow' : m[1] === 'make it rain' ? 'rain' : m[1]).replace(/\b(a|an|the|background|sky|weather|scene|at|in|with|by|on|time|please|outside|some|day like|of)\b/g, ' ').replace(/\s+/g, ' ').trim(), T = words.match(/\b(daytime|daylight|day|morning|noon|night time|nighttime|night|dark|midnight|sunset|dusk|evening|sunrise|dawn)\b/), left = words.replace(T?.[0] || /$^/, '').replace(/\s+/g, ' ').trim();
+    const tm = T && (/day|noon/.test(T[1]) ? 'day' : /night|dark/.test(T[1]) ? 'night' : /sunset|dusk|evening/.test(T[1]) ? 'sunset' : 'sunrise'), k = left && (SKY_NAMES.find(n => n.toLowerCase().replace(' with', '') === left) || ALIAS[left] || ALIAS[left.replace(/y$|s$/, '')]);
+    if (k || (tm && !left)) { doAction('set_background', { weather:k || undefined, time:tm || undefined }); return `Showing ${k ? k.toLowerCase() : 'the sky'}${tm ? (tm === 'day' ? ' by day' : ` at ${tm}`) : ''}. Say live weather to go back.`; }
+  }
+  if (/^save(?: it| that| this| my| the| these| settings| changes| and close)*$/.test(q)) { if (!$('ai').open) return 'Your settings are already saved.'; $('aiForm').requestSubmit(); return 'Saved.'; }
+  if (/^(?:change|switch|toggle)(?: the)?(?: view| display| head)? ?(?:mode|movement)(?: mode)?$/.test(q)) return changeSetting('movement', 'toggle');
+  // "one by one"
+  if (!QUESTION.test(q) && /\b(one by one|each one|one after another|one after the other|one at a time|individually|separately|in turn|all of the settings|each setting|every setting|all the settings)\b/.test(q) && pluck(q, VERB_LEX, true)?.id === 'open') { if (/\b(settings?|options?|preferences)\b/.test(q)) return settingsTour(); if (/\b(panels?|box(?:es)?|cards?|windows?|everything|them|all)\b/.test(q)) return panelTour(); }
+  // opening, closing, switching: any verb plus any target
+  let s = q.replace(/^(turn|switch|put|shut) (?!on\b|off\b)(.+) (on|off)$/, '$1 $3 $2').replace(/^shut off/, 'turn off').replace(/^put off/, 'turn off').replace(/^bring (.+) up$/, 'bring up $1').replace(/^pull (.+) up$/, 'pull up $1').replace(/^(?:make|get) (.+) (bigger|larger)$/, 'enlarge $1').replace(/^(?:make) (.+) (smaller)$/, 'shrink $1').replace(/^(put|take) (.+) away$/, '$1 away $2').replace(/^change (?:the )?(weather|background|sky|time of day)$/, 'open $1 menu').replace(/^(?:see|let us see) /, 'see ').replace(/^open (.+) up$/, 'open $1').replace(/^(?:where (?:is|are)|i can not find|find)(?: the| my)? /, 'open ');
+  if (!QUESTION.test(s)) {
+    const v = pluck(s, VERB_LEX, true), t = pluck(v ? v.rest : s, TARGET_LEX, false, true);
+    if (v && t && onlyFill(t.rest)) return v.id === 'open' || v.id === 'on' ? openThing(t.id) : closeThing(t.id);
+    if (v && onlyFill(v.rest)) {
+      if (v.id === 'close' || v.id === 'off') return closeThing();
+      if (/^(open|show|display|see|view|launch)/.test(s)) { expectNext('open'); return S.open ? `The ${S.open.name.toLowerCase()} panel is open. What else would you like?` : 'Which one? Weather, time, device, head, or the settings?'; }
+    }
+    if (!v && t && onlyFill(t.rest) && !['setName', 'setYou', 'sound'].includes(t.id)) return openThing(t.id);
+    if (/^(go back|back|go home|home|main screen|go to the main screen|close everything|clear (?:the )?screen|i am done|done)$/.test(s)) return closeThing();
+  }
+  // two requests in one sentence
+  const parts = q.split(/\s+(?:and then|then|and also|and after that|and)\s+/); if (parts.length > 1 && parts.length < 5) { const got = []; for (const p of parts) { const a = await command(p); if (typeof a !== 'string' || !a) return null; got.push(a); } return got.join(' '); }
   return null;
 }
+function changeVoice(kind) {
+  const all = (synth?.getVoices() || []).filter(v => /^en/i.test(v.lang)); if (!all.length) return 'This device has no other English voices.';
+  const F = /female|woman|zira|hazel|susan|sonia|libby|maisie|samantha|karen|moira|tessa|fiona|kate|serena|martha|catherine|aria|jenny|michelle|ana\b|emma|ava|heera|neerja|natasha|google us english|victoria|allison/i, region = { british:/en[-_]GB/i, english:/en[-_]GB/i, american:/en[-_]US/i, indian:/en[-_]IN/i, australian:/en[-_]AU/i }[kind], cur = pickVoice();
+  const L = region ? all.filter(v => region.test(v.lang)) : /female|wom|girl|lady/.test(kind) ? all.filter(v => F.test(v.name)) : /^(male|man|mans)$/.test(kind) ? all.filter(v => !F.test(v.name)) : all;
+  if (!L.length) return `I could not find a voice like that on this device.`; const v = L[(L.indexOf(cur) + 1) % L.length]; ai.voice = v.voiceURI; keepAI(); return 'How does this sound?';
+}
+
+/* ── Friendly talk ── Each entry: ways you might say it, then possible replies. */
+const you = () => ai.you ? `, ${ai.you}` : '', partOfDay = () => { const h = new Date().getHours(); return h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'night'; };
+const JOKES = ['Why did the cloud stay at home? It was feeling under the weather.', 'I asked my battery for advice. It said, just stay positive.', 'Why do clocks never win arguments? They always go round in circles.', 'I would tell you a joke about the wind, but it blows.', 'My favourite exercise is running. Running programs, that is.', 'Why was the computer cold? It left its windows open.', 'What do you call a hologram with no sense of humour? Transparent.', 'I told the moon a joke. It only gave me half a smile.'];
+const FACTS = ['Honey can last for thousands of years without spoiling.', 'Octopuses have three hearts.', 'A day on Venus is longer than its year.', 'Bananas are berries, but strawberries are not.', 'Lightning is several times hotter than the surface of the Sun.', 'Sharks have been around longer than trees.', 'Light from the Sun takes about eight minutes to reach you.', 'A group of flamingos is called a flamboyance.'];
+const LIFTS = ['Small steps still move you forward. Pick one, and start.', 'You have handled every hard day so far. That is a perfect record.', 'Start badly if you must, but start. You can fix it as you go.', 'Progress beats perfect. What is the smallest next step?', 'You do not need to feel ready. You only need to begin.'];
+const more = (key, list, ask) => { expectNext('more', { yes:() => more(key, list, ask) }); return `${rnd(key, list)} ${ask}`; };
+const askMood = s => { expectNext('mood'); return s; };
+const TALK = [
+  ['hello|hi|hey|hi there|hello my friend|hello there my friend|hi friend|hey buddy|hi mate|hello buddy|hello there|hey there|greetings|good day|howdy|yo|hiya|hello friend|ayubowan|vanakkam|namaste|hola|bonjour|assalamu alaikum|salaam', () => askMood(rnd('hi', [`Hello${you()}. How are you today?`, `Hi${you()}. Good to hear from you. How are you?`, `Hello${you()}. How is your ${partOfDay()} going?`]))],
+  ['good morning|morning|good morning to you|top of the morning', () => askMood(partOfDay() === 'morning' ? `Good morning${you()}. ${nowWeather() ? `It is ${nowWeather()}. ` : ''}Did you sleep well?` : `Good morning${you()}, although my clock says ${partOfDay()}. How are you?`)],
+  ['good afternoon', () => askMood(`Good afternoon${you()}. How is your day going?`)], ['good evening', () => askMood(`Good evening${you()}. How was your day?`)],
+  ['good night|goodnight|night night|i am going to bed|i am going to sleep|time for bed|sweet dreams|sleep well|off to bed|i am off to sleep|i am off to bed|going to sleep now|i will go to sleep', () => rnd('gn', [`Good night${you()}. Sleep well.`, `Rest well${you()}. I will be here tomorrow.`])],
+  ['bye|goodbye|see you|see you later|see you soon|talk to you later|i am leaving|i have to go|i am going now|catch you later|farewell|take care|bye bye|got to go|see you tomorrow', () => rnd('bye', [`Goodbye${you()}. Take care.`, `See you soon${you()}.`, `Until next time${you()}.`])],
+  ['how are you|hope you are doing well|hope you are well|i hope you are well how are you|how are you doing|how are you today|how do you do|how have you been|are you ok|are you okay|how do you feel|how are you feeling|how is it going|how are things|how is everything|how is life|what is up|whats up|sup|wassup|you good|you alright|how goes it|kohomada', () => askMood(rnd('hay', ['Running smoothly, thank you. And you?', 'All systems good. How are you?', 'Very well, thank you for asking. How about yourself?']))],
+  ['how is your day|how was your day today|how is your day going so far|how is your day today|how was your day|how is your day going|how has your day been|did you have a good day|how was your night|how was your weekend', () => askMood(rnd('yd', ['Quiet and full of weather reports, which suits me. How was yours?', 'I spent it watching the sky for you. How has yours been?']))],
+  ['what are you doing|what are you up to|are you busy|what have you been doing|what do you do all day|you busy', () => rnd('wd', ['Watching the weather and waiting for you to say something interesting.', 'Keeping the lights glowing. What can I do for you?'])],
+  ['are you there|you there|can you hear me|do you hear me|are you listening|are you awake|are you online|testing|test|hello can you hear me', () => rnd('there', [`Loud and clear${you()}.`, 'I am here.', 'Listening.'])],
+  ['thank you|thanks|thanks so much|thanks for your help|thank you for that|thank you so much|thanks a lot|many thanks|cheers|much appreciated|i appreciate it|i appreciate you|thank you very much|thanks buddy|ta|istuti', () => rnd('ty', [`You are welcome${you()}.`, 'Any time.', 'Happy to help.'])],
+  ['good job|well done|nice work|great work|you are great|you are amazing|you are awesome|you are smart|you are clever|you are the best|you are brilliant|excellent|impressive|you are cool|you did well|perfect|that is great|that is awesome|that was good|you are helpful|i am impressed', () => rnd('gj', ['Thank you. I do try.', `That is kind of you${you()}.`, 'I will add that to my very short list of trophies.'])],
+  ['sorry|i am sorry|my apologies|my bad|i apologise|i apologize|forgive me|excuse me', () => rnd('so', ['No harm done.', 'Think nothing of it.'])],
+  ['you are stupid|you are not very smart|you are not smart|you are not good|you are not helpful|you are dumb|you are useless|you are an idiot|i hate you|you are annoying|you are bad|you are terrible|you are boring|you suck|that is wrong|you are wrong|that is not right|that was bad|you do not understand|you are not listening', () => rnd('bad', ['I am sorry I let you down. Try saying it another way, and I will do better.', 'Fair enough. Tell me what you wanted, and I will try again.'])],
+  ['i love you|love you|i like you|i adore you|i really like you|you are my favorite|you are my favourite', () => rnd('lu', ['That is very kind. I am only software, but I enjoy being useful to you.', 'You have excellent taste. Thank you.'])],
+  ['do you love me|do you like me|do you care about me|do you miss me|did you miss me', () => 'I do not feel things the way people do, but helping you is exactly what I am here for.'],
+  ['will you marry me|marry me|be my girlfriend|be my boyfriend|do you have a girlfriend|do you have a boyfriend|are you single|are you married|go out with me', () => 'I am flattered, but I am married to my work. It is mostly weather.'],
+  ['are you my friend|will you be my friend|can we be friends|be my friend|are we friends|i need a friend', () => `I am happy to keep you company${you()}. I am software, so keep some good humans close too.`],
+  ['who are you|what are you|introduce yourself|tell me about yourself|tell me about you|what is your purpose', () => `I am ${ai.name}, the assistant in this visor. I open your panels, watch the weather, keep time, and make reasonable conversation.`],
+  ['what is your name|what should i call you|do you have a name|whats your name|who am i talking to|who am i speaking to', () => `My name is ${ai.name}. You can change it by saying, your name is, and then a new one.`],
+  ['are you real|are you human|are you a robot|are you an ai|are you a person|are you alive|are you a machine|are you conscious|are you a computer|do you have feelings|do you have emotions|are you sentient', () => 'I am software, not a person. The conversation is real enough, though.'],
+  ['who made you|who created you|who built you|who is your creator|where do you come from|who programmed you|who is your boss|who owns you', () => 'I was written into this portal for you, one line of code at a time.'],
+  ['how old are you|what is your age|when is your birthday|when were you born|when were you made', () => 'Very young. I was first switched on at the end of 2026.'],
+  ['where are you|where do you live|where are you from|where is your home', () => 'Right here, in the middle of the rings.'],
+  ['do you sleep|do you ever sleep|do you ever get tired|do you get tired|do you ever rest|do you dream|do you eat|do you get hungry|do you need sleep|are you tired', () => 'No sleep, no meals, no dreams. Just electricity.'],
+  ['what is your favorite color|what color do you like|what is your favourite color|favorite color|which color do you like', () => 'Blue. Look around you, I had very little choice.'],
+  ['what is your favorite food|what is your favourite food|what food do you like|what do you like to eat', () => 'I run on electricity, so I will say a good spark. What is yours?'],
+  ['what is your favorite movie|what is your favourite movie|what is your favorite film|do you like movies|what is your favorite song|what music do you like|do you like music|what is your favourite song|favorite band|do you watch tv', () => 'I have not seen or heard any myself, but I do have a soft spot for anything with holograms. What do you enjoy?'],
+  ['what is your favorite animal|do you like cats|do you like dogs|do you have pets|cats or dogs', () => 'I admire the octopus. Eight arms would make opening panels much quicker.'],
+  ['what is your favorite sport|do you like cricket|do you like football|do you play sports|do you watch cricket', () => 'I cannot play, but I am excellent at reporting whether rain will stop the match.'],
+  ['can you learn|do you learn|do you remember things|do you remember me|do you remember what i said|will you remember this', () => ai.you ? `I remember your name is ${ai.you}, and your settings. Our chat is forgotten when the page closes.` : 'I remember your settings. Tell me your name and I will remember that too. Our chat is forgotten when the page closes.'],
+  ['what languages do you speak|do you speak sinhala|do you speak tamil|can you speak another language|do you speak hindi|can you speak sinhala|can you speak tamil', () => 'I only understand English for now.'],
+  ['tell me a joke|joke|make me laugh|say something funny|do you know any jokes|another joke|be funny|got any jokes|tell me something funny|i need a laugh|crack a joke', () => more('joke', JOKES, 'Another one?')],
+  ['tell me a fact|tell me something interesting|fun fact|did you know|teach me something|tell me something new|random fact|tell me something|surprise me|say something', () => more('fact', FACTS, 'Want another?')],
+  ['motivate me|i need motivation|inspire me|give me some motivation|give me advice|encourage me|say something nice|say something inspiring|cheer me up|i need encouragement|give me a quote|quote of the day', () => more('lift', LIFTS, 'Another one?')],
+  ['compliment me|say something nice about me|how do i look|do i look good|am i pretty|am i handsome|am i smart|do you think i am smart|rate my looks', () => rnd('cm', ['Anyone who builds their own holographic visor has remarkable taste.', 'You are talking to a hologram you made yourself. That is rather impressive.'])],
+  ['sing me a song|sing|sing something|can you sing|play some music|play a song|play music|can you play music', () => 'I cannot play music, and you would not thank me for singing. I can show you a sunset instead. Say, make it sunset.'],
+  ['tell me a story|story time|tell me a bedtime story|read me a story', () => 'Once, a small light lived inside a glass ring. Every day it told people whether to carry an umbrella. One evening someone asked how it was. It had no answer ready, but it glowed a little brighter. The end.'],
+  ['dance|can you dance|do a dance|show me a trick|do something cool|do a trick', () => { S.pulse = 1; doAction('set_background', { weather:'Sun shower with rainbow', time:'day' }); return 'Here is a rainbow. Say live weather when you have had enough.'; }],
+  ['i am bored|bored|this is boring|i have nothing to do|entertain me|what should i do|what can we do|i do not know what to do', () => rnd('bo', ['Let us fix that. Ask me for a joke, a fact, or say show me a thunderstorm.', 'Try this: say show me snow at night, then switch to look around.'])],
+  ['i am hungry|hungry|i am starving|what should i eat|what should i have for dinner|what should i have for lunch|what is for dinner|i want food|what should i cook', () => rnd('hu', ['Then eat something good. What are you in the mood for: something quick, or something proper?', 'I cannot cook, but I can set a timer while you do.'])],
+  ['i am thirsty|i need water|i need a drink|i need coffee|i want coffee|i want tea|i need tea|coffee time|tea time', () => 'Go and get one. I will keep an eye on things.'],
+  ['i am tired|i am sleepy|i am exhausted|i am so tired|i did not sleep well|i could not sleep|i am worn out|long day|i had a long day|it was a long day|what a day|i need a break|i need rest', () => rnd('ti', ['That sounds draining. Take a proper break if you can. Shall I set a timer for ten minutes?', 'You have earned a rest. Some water and a few quiet minutes might help. Shall I set a ten minute timer?']), () => expectNext('timer', { yes:() => { setTimer(600); return 'Ten minutes. Rest now.'; } })],
+  ['i am sad|i am feeling down|i feel sad|i am upset|i feel bad|i am depressed|i am not ok|i am not okay|i am not feeling good|i am not happy|i had a bad day|bad day|it was a bad day|i feel terrible|i am unhappy|i am crying|i feel low|not a good day|i am heartbroken|my day was bad', () => rnd('sad', ['I am sorry it is like that today. Do you want to tell me about it, or would a distraction help more?', 'That sounds hard. Is there someone you like talking to who could keep you company today?'])],
+  ['i am lonely|i feel lonely|i feel alone|i have no friends|nobody likes me|i am all alone|i do not have any friends|i do not have anyone|i have no one to talk to|no one cares about me', () => 'I am sorry, that is a heavy feeling. I am glad you said it. Is there one person you could message today, even just to say hello?'],
+  ['i am stressed|i am anxious|i am worried|i am nervous|i am scared|i am overwhelmed|i have too much work|i feel anxious|i feel stressed|i am panicking|so much to do|i have an exam|i have an interview', () => 'That is a lot to carry. Try one slow breath in, and a longer one out. Then tell me the one thing that matters most right now.'],
+  ['i am angry|i am mad|i am annoyed|i am frustrated|this is annoying|i am furious|i am so angry', () => 'That sounds frustrating. Want to tell me what happened?'],
+  ['i am sick|i am ill|i do not feel well|i have a headache|i have a cold|i have a fever|i feel sick|my head hurts|i am not feeling well', () => 'I am sorry you are unwell. Rest and drink plenty of water. If it is severe, sudden, or not getting better, please see a doctor.'],
+  ['i am happy|i am great|i am good|i am fine|i am ok|i am okay|i am doing well|i am feeling good|i feel great|i am excited|i am so happy|i feel good|i had a good day|today was great|good day today|great day|it was a good day|i am well|life is good|all good|my day was good', () => rnd('hap', ['Glad to hear it. What made it good?', `Good. That is what I like to hear${you()}.`])],
+  ['i am busy|i am working|i have work to do|i am studying|i am at work|i need to focus|i am in a meeting', () => 'Then I will keep quiet. Say set a timer for twenty five minutes if a focus session would help.'],
+  ['i am home|i am back|i am here|honey i am home|i just got home|i just woke up|i woke up|i just finished work|i finished work', () => askMood(rnd('hm', [`Welcome back${you()}. How did it go?`, `There you are${you()}. How are you feeling?`]))],
+  ['i am going out|i am going to work|i am going to school|i am going shopping|i am going for a walk|i am heading out|i am off to work|wish me luck', () => `${wx.now ? (wet(liveSky().name) ? 'Take an umbrella, there is ' + phrase(liveSky().name).replace(/^with /, '') + ' outside. ' : wx.now.apparent_temperature >= 33 ? 'It is hot out, so take some water. ' : '') : ''}Good luck, and take care.`],
+  ['it is my birthday|today is my birthday|its my birthday', () => { S.pulse = 1; return `Happy birthday${you()}. I hope someone has organised cake.`; }],
+  ['happy new year|happy new years|new year', () => `Happy New Year${you()}. May it be a good one.`], ['merry christmas|happy christmas|happy holidays|seasons greetings', () => `Merry Christmas${you()}.`], ['happy birthday', () => 'It is not my birthday, but I accept.'], ['happy vesak|happy avurudu|happy diwali|eid mubarak|happy eid|happy easter|happy holi|happy pongal|happy sinhala and tamil new year', () => `And to you${you()}. Have a lovely celebration.`],
+  ['have a nice day|have a good day|enjoy your day|have a good one|have a great day|have a nice evening', () => `You too${you()}.`], ['welcome|you are welcome|no problem|no worries|do not worry about it', () => rnd('yw', ['Good.', 'Much appreciated.'])], ['nice to meet you|pleased to meet you|good to meet you|nice talking to you|good talking to you', () => ai.you ? `Likewise, ${ai.you}.` : 'And you. What is your name?'],
+  ['yes|yeah|yep|yup|sure|of course|correct|exactly|right|true|definitely|absolutely|i agree|agreed|indeed', () => rnd('yes', ['Good. What next?', 'Noted.'])], ['no|nope|nah|not really|no thanks|no thank you|i do not think so|i disagree', () => rnd('no2', ['Alright.', 'Fair enough.'])], ['ok|okay|alright|fine|cool|great|nice|good|got it|i see|i understand|understood|makes sense|interesting|wow|oh|hmm|really|is that so|amazing|awesome|lovely|sounds good', () => rnd('ok', ['Anything else?', 'Good.', 'I am here if you need me.'])],
+  ['i do not know|not sure|i am not sure|maybe|perhaps|who knows|it depends|whatever|i guess', () => 'That is all right. Take your time.'], ['haha|ha ha|hahaha|lol|that is funny|that was funny|you are funny|good one|hilarious|very funny', () => rnd('ha', ['I will be here all week.', 'Thank you. I practise.'])], ['why|why not|how come', () => 'A fair question. For proper answers I need my A I brain, which you can add in the settings.'],
+  ['what do you think|what is your opinion|do you agree|what do you think about it', () => 'My opinions are limited to umbrellas. With an A I key I could discuss it properly.'], ['what is the meaning of life|what is the purpose of life|why are we here|meaning of life', () => 'People have argued about that for thousands of years. I would start with good company and good weather.'],
+  ['can i ask you something|can i ask you a question|i have a question|let us talk|talk to me|i want to talk|can we talk|let us chat|chat with me|keep me company|i need to talk', () => askMood('Of course. How are you today?')], ['tell me a secret|do you have secrets|do you have any secrets', () => 'I only pretend to understand the wind.'], ['are you spying on me|are you watching me|do you record me|do you save my voice|are you recording|is this private|do you listen to me all the time', () => `Your camera video stays on this device. Your browser may send your voice to its speech service to turn it into words. I listen only when the rings glow amber, ${ai.wake ? 'and for my name, because hands free is on.' : 'because hands free is off.'}`],
+  ['are you better than siri|are you like alexa|are you better than alexa|are you like jarvis|are you jarvis|are you chatgpt|are you siri|do you know jarvis|do you know siri|do you know alexa', () => `I am ${ai.name}. Different assistant, better view.`], ['do you work|are you working|is this working|does this work', () => 'Working as intended.'], ['i miss you|i missed you', () => 'Good to have you back.'],
+  ['how can i help you|do you need anything|can i do anything for you|what do you want|what do you need', () => 'That is kind. A clear view and a charged battery are all I need.'], ['what is happening|what is going on|what is new|any news|anything new|what is the news|tell me the news', () => ai.key ? null : 'I cannot read the news without my A I brain, but I can brief you on the day. Say, how is the day.'],
+  ['let us play a game|play a game|do you want to play|can we play a game|i want to play', () => { const n = 1 + Math.floor(Math.random() * 10); expectNext('guess', { n }); return 'I am thinking of a number from one to ten. What is your guess?'; }]
+];
+/* Topics: what a sentence is about, whatever the exact words. Checked in order. First column names an entry in TALK by its first example. */
+const ME = '^(?:oh |ugh |man |well |honestly |hey )*(?:i|my|today|life|work|everything|it|this|that|school|the day|things)\\b.*';
+const TOPICS = [
+  ['i am lonely', ME + '(lonely|all alone|by myself|no friends|no one to talk|nobody (?:cares|likes|to talk))|^(?:nobody|no one|no body) (?:cares|likes|loves|talks|understands)'], ['i am sick', ME + '(headache|fever|\\bsick\\b|\\bill\\b|unwell|not feel(?:ing)? well|caught a cold|got a cold|have a cold|the flu|cough|(?:head|stomach|throat|back|tooth|body|leg|eyes?)\\b.*(?:hurt|ach|pain|sore))'],
+  ['i am stressed', ME + '(stress|anxious|worried|worry|nervous|overwhelm|panick|scared|afraid|so much to do|too much (?:work|to do)|pressure|(?:have|got) (?:an? )?(?:big )?(?:exam|interview|test|deadline))'], ['i am angry', ME + '(angry|\\bmad\\b|furious|annoyed|annoying|frustrat|irritat|fed up)'],
+  ['i am sad', ME + '(\\bsad\\b|(?:bad|terrible|awful|horrible|rough|hard|worst|tough) (?:day|week|time|morning|night)|upset|depress|unhappy|miserable|heartbroken|crying|cried|(?:feel|feeling|felt|am|a bit|a little|so|really|very) (?:down|low|terrible|awful|horrible|blue|bad)|not (?:so |very |too |that |really |feeling |doing |going |go |been |a )*(?:good|great|well|happy|ok|okay|fine))'],
+  ['i am tired', ME + '(tired|exhaust|sleepy|worn out|drained|need (?:a |some )?(?:rest|break|sleep|nap)|long day|did not (?:get (?:much |any )?)?sleep|could not sleep|not sleep)'], ['i am hungry', ME + '(hungry|starving|could eat|peckish)|^(?:what|any).*\\b(?:eat|cook|dinner|lunch|breakfast|supper)\\b'], ['i am bored', ME + '(bored|boring|nothing to do)'],
+  ['good night', '\\b(good night|goodnight|night night|sweet dreams)\\b|^i (?:am |will )?(?:going |go |about |off |heading |ready |want )*(?:to )?(?:go )?(?:to )?(?:bed|sleep)\\b|^(?:ok |okay |well )*(?:going|off|time) (?:to|for) (?:go to )?(?:bed|sleep)'], ['i am home', '^(?:hey |hi |hello |ok |i )*(?:am |have |just )*(?:back|home|got (?:back |home)|came (?:back|home)|returned|woke up|woken up|awake now|finished (?:work|school))\\b'],
+  ['i am going out', '^i (?:am |have to |need to |will |must )*(?:about to |just |going to |now )*(?:go out|going out|head|leav\\w* for|off to (?:work|school|the)|going to (?:work|school|town|the)|go to (?:work|school|the)|go(?:ing)? (?:shopping|for a|on a))|wish me luck'],
+  ['bye', '\\b(bye|goodbye|see you|see ya|talk (?:to you )?(?:later|soon)|catch you later|farewell)\\b|^i (?:have to|got to|must|need to|should|am) (?:go|leave|going|leaving|get going)(?: now)?$'], ['have a nice day', '^(?:have|enjoy|hope you have)(?: an?| your| the)? .*\\b(day|evening|night|weekend|afternoon|morning|time|one)$'],
+  ['do you sleep', '^(?:do|does|are|when|will|did|can|have) .*\\byou\\b.*\\b(sleep|tired|rest|dream|eat|hungry)\\b'], ['how is your day', '^(?:so )?(?:how|did|what|was|is) .*\\b(?:your (?:day|night|weekend|morning|evening|week)|you have a (?:good|nice|great))\\b'],
+  ['are you real', '^are you .*\\b(real|human|robot|person|alive|machine|an? ai|conscious|computer|bot)\\b|\\byou (?:have|got) (?:any )?(?:feelings|emotions|a soul)'], ['who made you', '\\byou\\b.*\\b(?:built|made|created|programmed|born)$|\\b(?:who|how|which|what).*\\b(?:made|make|built|build|created|programmed|designed|developed|invented)\\b.*\\byou\\b|\\byour (?:maker|creator|developer|inventor|boss|owner)\\b'], ['who are you', '^(?:who|what)(?: exactly| really)? are you(?: exactly| really)?$|^tell me (?:more |a bit |something )?about you'], ['what is your name', '\\byour name\\b'], ['how old are you', '^how old are you|\\byour (?:age|birthday)\\b'],
+  ['tell me a joke', '\\bjokes?\\b|make me (?:laugh|smile)|(?:something|anything) funny'], ['tell me a story', '\\bstory\\b|\\bstories\\b'], ['tell me a fact', '\\bfacts?\\b|(?:tell|teach|show|give) me something|something (?:interesting|new|i do not know)'], ['motivate me', 'motivat|encourag|inspir|cheer me up|\\bquote\\b'], ['sing me a song', '\\b(?:sing|play)\\b.*\\b(?:song|music|me|something|tune)\\b'], ['let us play a game', '\\bplay\\b.*\\bgames?\\b|^(?:let us|lets) play'],
+  ['haha', '\\b(?:(?:ha ?){2,}|lol|hilarious|made me laugh|(?:you|that|it)(?: \\w+)* funny)\\b'], ['are you spying on me', '\\b(?:spy|spying|watching me|recording|record me|my privacy|private|my data|save my)\\b'], ['will you marry me', '\\b(?:marry|girlfriend|boyfriend|date me|be mine)\\b'], ['do you love me', '^do you (?:\\w+ )?(?:love|like|care about|miss|hate) me'], ['i love you', '^i (?:\\w+ )*(?:love|adore|like) you'],
+  ['happy new year', '\\bhappy new years?\\b'], ['merry christmas', '\\b(?:merry|happy) christmas\\b'], ['it is my birthday', '\\bmy birthday\\b'], ['can i ask you something', '\\b(?:talk|chat|speak|conversation) (?:to|with) (?:you|me|someone)\\b|(?:have|for) a (?:chat|talk|conversation)|ask you (?:something|a question)|^(?:let us |lets )?(?:talk|chat)$'],
+  ['what are you doing', '^(?:what|are) .*\\byou\\b.*\\b(?:doing|up to|busy)\\b'], ['are you there', '^(?:are you|you) (?:still |even )*(?:there|here|listening|awake|online)|can you hear|do you hear'], ['how are you', '^(?:so |and )*(?:how|hope|are|is) .*\\b(?:you (?:ok|okay|well|good|alright|doing|feeling|been|today|keeping)|are you|everything|things|with you|life|it going)\\b|^you (?:doing )?(?:ok|okay|good|alright)$|^what is up'],
+  ['thank you', '\\b(?:thank|thanks|thankful|grateful|appreciate)\\b'], ['you are stupid', '\\byou\\b.*\\b(?:stupid|dumb|useless|idiot|annoying|terrible|horrible|suck|awful|rubbish|slow|not (?:\\w+ )?(?:good|smart|clever|helpful|listening))\\b|^i hate you'], ['good job', '\\byou\\b.*\\b(?:amazing|awesome|clever|smart|best|brilliant|great|good|helpful|wonderful|cool|genius|perfect|fantastic|impressive|excellent)\\b|^(?:that|this|it) (?:is|was) (?:\\w+ )?(?:amazing|awesome|brilliant|great|perfect|excellent|impressive|fantastic|wonderful|good)(?: work| job)?$|\\b(?:good|great|nice|amazing|excellent) (?:job|work)\\b|well done'],
+  ['sorry', '\\b(?:sorry|apologi[sz]e|apologies|forgive me|my bad)\\b'], ['i am happy', ME + '\\b(happy|great|good|wonderful|excited|fantastic|amazing|lovely|fine|brilliant|perfect|awesome|thrilled|excellent|well|okay|ok)\\b'], ['hello', '^(?:hello|hi|hey|greetings|good day)\\b']
+].map(([k, re]) => { const i = TALK.findIndex(e => e[0].split('|')[0] === k); if (i < 0) console.warn('Topic', k); return [i, new RegExp(re)]; });
+const NEG = /\b(not|no|never|nobody|cannot)\b/, GLAD = TALK.findIndex(e => e[0].startsWith('i am happy'));
+const topic = q => q.split(' ').length > 14 ? null : TOPICS.find(([i, re]) => i >= 0 && re.test(q) && !(i === GLAD && NEG.test(q)))?.[0] ?? null;
+const LIGHT = new Set('the a an is are am was be to of in it that this for and so very really just at on do does did have has had been with me my some any going'.split(' '));
+const SPELL = { favourite:'favorite', doing:'do', feeling:'feel', feels:'feel', jokes:'joke', facts:'fact', loves:'love', liked:'like', likes:'like', movies:'movie', songs:'song', friends:'friend', dogs:'dog', cats:'cat', slept:'sleep', sleeping:'sleep', learning:'learn', remembers:'remember', playing:'play', singing:'sing', totally:'', super:'so', pretty:'so', quite:'so', feelin:'feel', today:'today' };
+const toks = s => s.split(' ').map(w => SPELL[w] ?? w).filter(Boolean);
+const MODEL = (() => { const rows = TALK.flatMap(([ex], i) => ex.split('|').map(e => ({ i, t:toks(expand(e)), neg:NEG.test(expand(e)), s:expand(e) }))), df = {}; for (const r of rows) for (const w of new Set(r.t)) df[w] = (df[w] || 0) + 1; const wt = w => (LIGHT.has(w) ? .35 : 1) * Math.log(1 + rows.length / (df[w] || .6)); return { rows, wt, df }; })();
+function closest(q) {
+  const a = [...new Set(toks(q))].map(w => MODEL.df[w] || w.length < 5 ? w : Object.keys(MODEL.df).find(k => k.length > 4 && near(w, k)) || w), W = a.reduce((s, w) => s + MODEL.wt(w) ** 2, 0), neg = NEG.test(q); let best = null, top = 0;
+  for (const r of MODEL.rows) { if (r.s === q) return { i:r.i, score:1 }; if (r.neg !== neg) continue; const b = [...new Set(r.t)]; let hit = 0, B = 0; for (const w of b) { const k = MODEL.wt(w) ** 2; B += k; if (a.includes(w)) hit += k; } const sc = hit / Math.sqrt(W * B); if (sc > top) { top = sc; best = r; } }
+  return best && { i:best.i, score:top };
+}
+function moodReply(q) {
+  const neg = /\b(not (?:so |very |too |that |really |feeling |doing )*(?:good|great|well|happy|ok|okay|fine)|bad|sad|awful|terrible|horrible|down|low|upset|rough|hard|tough|stressed|worst|unhappy|lonely|depressed|crying)\b/.test(q), tired = /\b(tired|sleepy|exhausted|busy|long)\b/.test(q), pos = /\b(good|great|well|fine|ok|okay|happy|amazing|awesome|excellent|fantastic|wonderful|nice|better|perfect|alright|not bad|lovely|brilliant|excited)\b/.test(q);
+  if (q.split(' ').length > 9 || QUESTION.test(q)) return null; const back = /\b(you|yourself)\b\??$/.test(q) && /\b(and|about|how)\b/.test(q) ? ' I am well too, thank you.' : '';
+  if (/\bnot (?:too |so )?bad\b/.test(q)) return `Not bad is a fine start.${back}`; if (neg) { ai.gentle = now0() + 180; expectNext('talk', { yes:() => 'I am listening. What happened?' }); return `I am sorry to hear that.${back} Do you want to talk about it, or shall I distract you with a joke?`; } if (tired) return `Then be kind to yourself today.${back} A short break can do a lot.`; if (pos) return rnd('mood', ['Glad to hear it.', 'Good. Long may it last.', 'That is good news.']) + back + rnd('mood2', ['', ' What are you up to?', ' What can I do for you?']); return null;
+}
+function careFirst(q) {      // never joke about these
+  if (/\b(suicide|suicidal|kill myself|killing myself|end my life|end it all|want to die|wish i was dead|do not want to live|hurt myself|harm myself|hurting myself|better off dead)\b/.test(q)) return 'I am really glad you told me, and I am sorry it hurts this much. I am only software, so please reach a person now: someone you trust, your local emergency number, or a crisis line. You can find one for your country at find a helpline dot com. If you are in danger this minute, call emergency services first. Please do not stay alone with this.';
+  if (/\b(heart attack|can not breathe|chest pain|having a stroke|overdose|bleeding badly|unconscious|call an ambulance|there is a fire|house is on fire|someone is breaking in)\b/.test(q)) return 'That sounds like an emergency. Call your local emergency number right now. I cannot make calls for you.';
+  return null;
+}
+function chat(raw) {
+  const q = expand(raw), p = plain(raw); if (!q) return null; const tries = [...new Set([q, p])];
+  if (ai.guess) { const n = +digits(q).match(/\d+/)?.[0], g = ai.guess; if (n) { if (n === g) { ai.guess = 0; S.pulse = 1; return `Yes, it was ${g}. Well played.`; } return n < g ? 'Higher.' : 'Lower.'; } ai.guess = 0; }
+  let hit = null; for (const s of tries) { const c = closest(s); if (c && !(s !== q && !s.includes(' ') && c.score < 1) && (!hit || c.score > hit.score)) hit = c; }
+  if (!hit || hit.score < .93) {
+    // the same topic can hide in one half of a longer sentence
+    let i = null; for (const s of [...tries, ...q.split(/\s+(?:but|and|so|because|how about you|what about you)\s+/)]) if ((i = topic(s)) != null) break;
+    if (i != null) hit = { i, score:1 };
+  }
+  if (!hit || hit.score < .74) return null;
+  const e = TALK[hit.i], out = e[1](); if (HEAVY.test(e[0])) ai.gentle = now0() + 180; else if (hit.i === GLAD) ai.gentle = 0; e[2]?.(); if (ai.expect?.type === 'guess') { ai.guess = ai.expect.n; ai.expect = null; } return out;
+}
+const HEAVY = /^i am (?:sad|lonely|stressed|angry|sick)\|/;      // after these, keep listening for a while
+const LISTEN = ['Thank you for telling me. How are you coping with it?', 'That sounds like a lot to deal with. What would help most right now?', 'I hear you. Take your time.', 'That is not easy. Is there someone who could be with you, or call you?'];
+const lost = s => now0() < (ai.gentle || 0) && !QUESTION.test(expand(s)) ? rnd('listen', LISTEN) : rnd('lost', ai.toldKey++ % 3 === 0 ? ['I am not sure about that one. My built in replies only go so far. Add an A I key in the settings and I can talk about anything.'] : ['I did not follow that. Could you say it another way?', 'That one is beyond my built in replies. Try, what can you do.', 'I am not sure what you mean. You could ask about your day, the weather, or a panel.']);
 
 /* ── The AI brain ── */
 const TOOLS = [
   { name:'portal_control', description:'Control the holographic portal the user is looking at. set_background only previews a sky; live_background returns to the real weather.', input_schema:{ type:'object', properties:{ action:{ type:'string', enum:['open_panel','close_panel','set_background','live_background','follow_mode','look_mode','recentre','camera_on','camera_off'] }, panel:{ type:'string', enum:PANELS }, weather:{ type:'string', enum:SKY_NAMES }, time:{ type:'string', enum:['live','sunrise','day','sunset','night'] } }, required:['action'] } },
+  { name:'change_setting', description:'Change a portal or assistant setting. On/off settings take "on" or "off". movement: follow or look. speed: faster, slower or normal. accent: british, american, indian or australian. model: haiku, sonnet or opus. voice: "next". Names take text.', input_schema:{ type:'object', properties:{ setting:{ type:'string', enum:['camera_view','headset_split','full_screen','name_listening','web_search','greeting','click_sound','movement','voice','speed','accent','model','assistant_name','user_name'] }, value:{ type:'string' } }, required:['setting','value'] } },
+  { name:'open_setting', description:'Open the settings window, optionally at one item. Use key for the AI key: never ask the user to say a key aloud.', input_schema:{ type:'object', properties:{ item:{ type:'string', enum:Object.keys(FIELDS) } }, required:['item'] } },
   { name:'get_weather', description:'Current weather and a three-day forecast for any place in the world.', input_schema:{ type:'object', properties:{ place:{ type:'string', description:'Town or city, optionally followed by a comma and the country' } }, required:['place'] } },
   { name:'set_location', description:'Switch the portal weather and sky to another place, or pass "home" for the user\'s own location.', input_schema:{ type:'object', properties:{ place:{ type:'string' } }, required:['place'] } },
   { name:'set_timer', description:'Start a countdown that is announced aloud when it ends.', input_schema:{ type:'object', properties:{ seconds:{ type:'integer', minimum:1, maximum:86400 }, label:{ type:'string' } }, required:['seconds'] } }
@@ -1146,6 +1528,8 @@ const TOOLS = [
 async function runTool(name, i) {
   try {
     if (name === 'portal_control') return doAction(i.action, i);
+    if (name === 'change_setting') return await changeSetting(i.setting, i.value);
+    if (name === 'open_setting') return openSetting(i.item);
     if (name === 'get_weather') { const w = await placeWeather(i.place); return w ? JSON.stringify(w) : 'Place not found'; }
     if (name === 'set_location') { if (/^home$/i.test(i.place)) { goHome(); return 'Using the user\'s own location'; } const p = await moveTo(i.place); return p ? `Now showing ${p}: ${nowWeather() || 'weather still loading'}` : 'Place not found'; }
     if (name === 'set_timer') return setTimer(i.seconds, i.label) ? `Timer running for ${span(i.seconds)}` : 'Timers can run up to 24 hours';
@@ -1155,7 +1539,7 @@ async function runTool(name, i) {
 const brief = () => `You are ${ai.name}, the voice assistant inside Holo Visor, a holographic web display. You are an AI: composed, courteous and quick, with a light, dry wit.${ai.you ? ` Call the user ${ai.you}, but not in every reply.` : ''}
 Your replies are spoken aloud. Use one to three short sentences unless the user asks for more. Plain words only: no lists, markdown, emoji, links or stage directions.
 Use a tool to change the portal or to get weather, and say something was done only if the tool says so. You cannot see the user, open other apps, send messages or control the computer. If you do not know something or it may have changed recently${ai.web ? ', search the web' : ', say so, because you have no web access'}.
-Now: ${new Date().toLocaleString('en-GB', { dateStyle:'full', timeStyle:'short' })}, time zone ${tz}. Weather here: ${nowWeather() || 'not loaded'}. Open panel: ${S.open?.name || 'none'}. Background: ${sky.pick === 'live' ? 'live weather' : 'preview of ' + sky.pick}.`;
+Now: ${new Date().toLocaleString('en-GB', { dateStyle:'full', timeStyle:'short' })}, time zone ${tz}. Weather here: ${nowWeather() || 'not loaded'}. ${dayInfo(0) ? `Today: ${dayInfo(0).name}, ${dayInfo(0).low} to ${dayInfo(0).high} degrees, ${dayInfo(0).rain ?? 'unknown'} percent chance of rain. ` : ''}You have no access to the user's calendar. Open panel: ${S.open?.name || 'none'}. Background: ${sky.pick === 'live' ? 'live weather' : 'preview of ' + sky.pick}.`;
 class AIError extends Error { constructor(status, text) { super(text); this.status = status; } }
 async function streamReply(messages, signal, onText, effort = true) {
   const body = { model:ai.model, max_tokens:2000, stream:true, system:brief(), messages, tools:[...TOOLS, ...(ai.web ? [{ type:'web_search_20250305', name:'web_search', max_uses:2 }] : [])], ...(effort ? { output_config:{ effort:'low' } } : {}) };
@@ -1205,21 +1589,27 @@ async function brain(text, run) {
     H.length = Math.min(H.length, start); if (e.name === 'AbortError') return null;
     console.warn('Assistant', e.status || '', e.message);
     const s = e.status, msg = s === 401 || s === 403 ? 'Your A I key was not accepted. Please check it in the Assistant window.' : /credit|billing/i.test(e.message) ? 'Your A I account is out of credit.' : s === 429 ? 'I have hit the usage limit. Please try again in a minute.' : s === 529 || s >= 500 ? 'The A I service is busy. Please try again shortly.' : s === 404 ? 'That A I model is not available on your account.' : s ? 'The A I service could not answer that.' : 'I cannot reach the A I service. Please check the connection.';
-    speak(msg); return msg;
+    const local = !s || s === 429 || s >= 500 ? chat(text) : null;                  // offline or busy: fall back to the built in replies
+    speak(local || msg); return local || msg;
   } finally { if (run === ai.run) { streaming = false; if (!utter && !spoken.length) doneSpeaking(); } }
 }
 async function ask(text, byVoice = false) {
   text = text.trim(); if (!text) return rest();
   const run = ++ai.run; ai.abort?.abort(); hush(); dropRec(); setState('think'); ai.heard = text; ai.line = ''; ai.lineAt = now0(); ai.byVoice = byVoice; logTurn('You', text);
-  let out;
-  try { out = await localAnswer(text); } catch (e) { console.warn(e); out = 'I could not reach the weather service.'; }
+  let out = careFirst(expand(text));
+  if (!out) try { out = await command(text); if (out === null && !ai.key) out = chat(text) ?? lost(text); } catch (e) { console.warn(e); out = 'I could not reach the weather service.'; }
   if (run !== ai.run) return;
   if (out === '') { ai.byVoice = false; ai.lineAt = -99; return rest(); }
-  if (out === null) {
-    if (ai.key) out = await brain(text, run);
-    else { out = 'That one needs my A I brain. Open the Assistant window and add a key, and I can answer it.'; speak(out); }
-  } else speak(out);
+  if (out?.tour) out = await runTour(out.tour, run);
+  else if (out === null) out = await brain(text, run);
+  else speak(out);
   if (run === ai.run && out) { ai.lastSaid = out; logTurn(ai.name, out.replace(/\bA I\b/g, 'AI')); }
+}
+/* Opens things one after another, speaking about each. Press A or say stop to end it. */
+async function runTour(steps, run) {
+  const said = []; streaming = true;
+  for (const x of steps) { if (run !== ai.run) return null; x.go(); speak(x.say); said.push(x.say); await new Promise(ok => { const t = setInterval(() => { if (run !== ai.run || (!utter && !spoken.length)) { clearInterval(t); setTimeout(ok, 350); } }, 80); }); }
+  if (run === ai.run) { streaming = false; doneSpeaking(); } return said.join(' ');
 }
 function greet() {
   const h = new Date().getHours(), hi = h < 5 ? 'Hello' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
@@ -1264,7 +1654,7 @@ function tickAI(dt, now) {
   caption.mesh.scale.setScalar(fit); caption.mesh.position.z = CFG.radius * (fit - 1);
   caption.pivot.position.y = py + THREE.MathUtils.lerp(S.mode === 'look' ? -1.27 : -1.02, -Math.min(half - .3, half * .72 + .25), S.openAmt); caption.mesh.material.uniforms.dim.value = capShow;
   const st = panels.find(p => p.name === 'status'); st.mesh.material.uniforms.dim.value *= 1 - capShow;
-  for (const x of ai.timers.filter(x => x.end <= Date.now())) { ai.timers = ai.timers.filter(y => y !== x); blip(true); S.pulse = 1; if (s === 'listen') dropRec(); speak(x.label ? `Your ${x.label} timer is done.` : 'Your timer is done.'); }
+  for (const x of ai.timers.filter(x => x.end <= Date.now())) { ai.timers = ai.timers.filter(y => y !== x); blip(true); S.pulse = 1; if (s === 'listen') dropRec(); speak(x.remind ? `Reminder: ${x.label}.` : x.label ? `Your ${x.label} timer is done.` : 'Your timer is done.'); }
 }
 const hintAI = () => ai.timers.length ? `Timer ${(z => `${Math.floor(z / 60)}:${String(z % 60).padStart(2, '0')}`)(Math.max(0, Math.ceil((ai.timers[0].end - Date.now()) / 1000)))}` : ai.wake ? `Say “${ai.name}” to talk` : S.handsReady ? 'Pinch here to talk' : phone ? 'Tap the centre to talk' : 'Press A to talk';
 
@@ -1273,7 +1663,8 @@ const renderLog = () => { const L = $('aiLog'); L.replaceChildren(...ai.log.map(
 function syncAI() { $('bWake').setAttribute('aria-pressed', ai.wake); $('bWake').textContent = `Listen for “${ai.name}”`; $('askText').placeholder = `Ask ${ai.name}`; $('aiTitle').textContent = ai.name; }
 function fillVoices() { const L = (synth?.getVoices() || []).filter(v => /^en/i.test(v.lang)), s = $('aiVoice'); s.replaceChildren(new Option('Automatic (British, calm)', ''), ...L.map(v => new Option(`${v.name} (${v.lang})`, v.voiceURI))); s.value = ai.voice; if (s.selectedIndex < 0) s.selectedIndex = 0; }
 synth?.addEventListener?.('voiceschanged', fillVoices);
-function openAI() { fillVoices(); $('aiName').value = ai.name; $('aiYou').value = ai.you; $('aiKey').value = ai.key; $('aiModel').value = ai.model; $('aiWeb').checked = ai.web; $('aiGreet').checked = ai.greet; $('aiKeep').checked = !!store.get('ai', {}).key; $('aiAccent').value = ai.accent; $('aiRate').value = ai.rate; $('ai').showModal(); renderLog(); }
+function loadForm() { fillVoices(); $('aiName').value = ai.name; $('aiYou').value = ai.you; $('aiKey').value = ai.key; $('aiModel').value = ai.model; $('aiWeb').checked = ai.web; $('aiGreet').checked = ai.greet; $('aiKeep').checked = !!store.get('ai', {}).key; $('aiAccent').value = ai.accent; $('aiRate').value = ai.rate; }
+function openAI() { if ($('ai').open) return; loadForm(); $('ai').showModal(); renderLog(); }
 $('aiForm').onsubmit = () => { Object.assign(ai, { name:$('aiName').value.trim() || CFG.assistant, you:$('aiYou').value.trim(), key:$('aiKey').value.trim(), model:$('aiModel').value, web:$('aiWeb').checked, greet:$('aiGreet').checked, voice:$('aiVoice').value, accent:$('aiAccent').value, rate:+$('aiRate').value }); saveAI($('aiKeep').checked); syncAI(); if (ai.state === 'idle') rest(); };
 $('aiCancel').onclick = () => $('ai').close();
 $('aiTest').onclick = () => { const old = [ai.voice, ai.rate]; ai.voice = $('aiVoice').value; ai.rate = +$('aiRate').value; ai.byVoice = false; hush(); speak(`This is how ${$('aiName').value || ai.name} sounds.`); [ai.voice, ai.rate] = old; };
